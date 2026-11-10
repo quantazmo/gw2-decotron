@@ -64,7 +64,6 @@ export class AppService {
         const { GetLayersHandler } = await import('./handlers/GetLayersHandler.js');
         const { GetMapHandler } = await import('./handlers/GetMapHandler.js');
         const { GetLayoutHandler } = await import('./handlers/GetLayoutHandler.js');
-        const { DockPanelHandler } = await import('./handlers/DockPanelHandler.js');
 
         console.log('[AppService]   ↳ All handlers imported, creating instance...');
         const instance = new AppService(layout, xmlAdapter);
@@ -144,7 +143,7 @@ export class AppService {
      * Used to register handlers that depend on services created after AppService
      * (e.g. layout handlers that require LayoutStore).
      *
-     * @param {string} commandType   The command class name (e.g. 'DockPanelCommand')
+     * @param {string} commandType   The command class name (e.g. 'ResetLayoutCommand')
      * @param {object} handler       Handler instance with an execute() method
      */
     registerCommandHandler(commandType: string, handler: { execute(command: unknown): unknown }): void {

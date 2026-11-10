@@ -16,7 +16,6 @@ import {
     DockLayoutConfiguration,
     createPanelNode,
     createSplitNode,
-    createTabGroupNode,
 } from '../../../src/domain/DockLayoutConfiguration.js';
 import { PANEL_IDS } from '../../../src/config/constants.js';
 
@@ -124,22 +123,6 @@ describe('DockManager — additional coverage', () => {
         expect(rootElement.classList.contains('has-ribbon')).toBe(true);
         expect(rootElement.querySelector('.ribbon-toolbar')).not.toBeNull();
         expect(dm._ribbon).not.toBeNull();
-
-        dm.unmount();
-    });
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Panel dragging is disabled; divider resizing remains available.
-    // ─────────────────────────────────────────────────────────────────────────
-
-    test('does not initialize panel drag-and-drop when appService and eventBus are provided', () => {
-        const fakeAppService = { execute: vi.fn() };
-        const dm = new DockManager(rootElement, layoutStore, panelContentMap, fakeAppService, eventBus);
-        dm.mount();
-
-        expect(rootElement.querySelector('[data-drag-handle]')).toBeNull();
-        expect(rootElement.querySelector('.drop-zone-overlay')).toBeNull();
-        expect(rootElement.querySelector('.divider-resizer')).not.toBeNull();
 
         dm.unmount();
     });

@@ -7,7 +7,7 @@ The GW2 Decoration Editor is a web-based application for editing homestead decor
 ```mermaid
 block-beta
   columns 1
-  UI["**UI Layer**\nComponents: MapViewer, LayerPanel, RibbonToolbar, DockManager, TabbedContainer, etc.\nStores: AppStore, ZoomStore, SelectionStore, LayoutStore, ToolModeStore\nEventBus, DomHelpers, RenderHelpers"]
+  UI["**UI Layer**\nComponents: MapViewer, LayerPanel, RibbonToolbar, DockManager, etc.\nStores: AppStore, ZoomStore, SelectionStore, LayoutStore, ToolModeStore\nEventBus, DomHelpers, RenderHelpers"]
   space
   App["**Application Layer**\nCommands: CreateLayer, AddDecoration, DeleteLayer, MoveDecorations, etc.\nQueries: GetLayers, GetMap, GetLayout\nHandlers · DTOs · AppService · UndoRedoManager"]
   space
@@ -26,9 +26,9 @@ block-beta
 - **Responsibility**: Present data to users and capture interactions
 - **What belongs here**:
   - Components (MapViewer, LayerPanel, RibbonToolbar, DockManager,
-    TabbedContainer, StackedContainer, ContextMenu, ConfirmDialog,
-    DecorationListPanel, DividerResizer, DockRegion, DropZoneOverlay,
-    PanelDragManager, SelectionRectangle, FileDropZone, ToolPanel)
+    StackedContainer, ContextMenu, ConfirmDialog,
+    DecorationListPanel, DividerResizer, DockRegion,
+    SelectionRectangle, FileDropZone, ToolPanel)
   - State management stores (AppStore, ZoomStore, SelectionStore,
     LayoutStore, ToolModeStore)
   - DOM manipulation helpers
@@ -416,7 +416,6 @@ SplitNode (vertical, ratio: 0.8125)
 
 Three node types:
 - **PanelNode** — Leaf containing a single panel (`{ type: 'panel', panelId }`)
-- **TabGroupNode** — Leaf with multiple panels sharing a tab bar (`{ type: 'tabgroup', panels, activeIndex }`)
 - **SplitNode** — Branch dividing space between two children (`{ type: 'split', direction, ratio, first, second }`)
 
 Every layout operation (dock, merge, stack, reorder, resize) is an immutable tree transformation.
@@ -441,34 +440,14 @@ DockManager._renderNode(node)
         ↓
   SplitNode  → StackedContainer (flex container + DividerResizer)
   PanelNode  → DockRegion (title bar + content area)
-  TabGroupNode → TabbedContainer (tab bar + active panel)
 ```
 
 Flex ratios on split children match the `SplitNode.ratio` value. `DividerResizer` handles drag-to-resize with ratio clamping.
-
-### Drag-and-Drop Architecture
-
-Drag interactions use native mouse events (not the HTML5 DnD API):
-
-| Component | Responsibility |
-|-----------|---------------|
-| `PanelDragManager` | Tracks mousedown/move/up, hit-tests viewport edges and panel zones, dispatches commands |
-| `DropZoneOverlay` | Renders visual drop zone indicators during drag (edge highlights, panel overlays) |
-
-Drop zone detection:
-- **Viewport edge** (60px threshold) → `DockPanelCommand`
-- **Panel center** (center 60%) → `MergePanelToTabCommand`
-- **Panel edge** (outer 20px) → `StackPanelCommand`
-- **Tab bar reorder** → `ReorderPanelCommand`
 
 ### Layout Commands and Handlers
 
 | Command | Handler | Effect |
 |---------|---------|--------|
-| `DockPanelCommand` | `DockPanelHandler` | Moves panel to a viewport edge |
-| `MergePanelToTabCommand` | `MergePanelToTabHandler` | Merges panel into a tab group |
-| `StackPanelCommand` | `StackPanelHandler` | Stacks panel adjacent to another |
-| `ReorderPanelCommand` | `ReorderPanelHandler` | Reorders tabs or stacked panels |
 | `ResizeDockCommand` | `ResizeDockHandler` | Updates split ratio on divider drag |
 | `ResetLayoutCommand` | `ResetLayoutHandler` | Restores default layout |
 
@@ -482,7 +461,6 @@ Drop zone detection:
 - Split ratios clamped to `[0.1, 0.9]`
 - Tree depth limited to 10 levels (`MAX_TREE_DEPTH`)
 - All four panel IDs must be present and unique in the tree
-- TabGroupNode must contain at least 2 panels
 
 ### Ribbon Toolbar
 

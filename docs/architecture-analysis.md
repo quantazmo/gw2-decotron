@@ -274,7 +274,7 @@ Commands express **intent** to modify state.
 | Layout | `LoadLayoutCommand`, `LoadAdditionalLayoutCommand`, `SwitchMapCommand` |
 | Camera | `SetZoomCommand`, `SetPanCommand` |
 | Export | `ExportLayersCommand` |
-| Layout | `DockPanelCommand`, `MergePanelToTabCommand`, `StackPanelCommand`, `ReorderPanelCommand`, `ResizeDockCommand`, `ResetLayoutCommand` |
+| Layout | `ResizeDockCommand`, `ResetLayoutCommand` |
 
 ---
 
@@ -568,9 +568,7 @@ Drag-drop overlay for XML layout loading. Validates XML before loading via AppSe
 |---|---|
 | `DockManager.ts` | VSCode-style dockable panel layout |
 | `DockRegion.ts` | Individual dock region |
-| `TabbedContainer.ts` | Tabbed panel container |
 | `StackedContainer.ts` | Stacked panel container |
-| `PanelDragManager.ts` | Panel drag-drop handling |
 | `SelectionRectangle.ts` | Rectangle selection on SVG canvas |
 | `ExportDialog.ts` | XML export dialog |
 | `ConfirmDialog.ts` | Generic confirmation dialog |

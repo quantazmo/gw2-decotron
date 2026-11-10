@@ -18,10 +18,6 @@ import { DockPanelLayoutStore } from '../ui/stores/DockPanelLayoutStore.js';
 import { PanelLayoutRepository } from '../infrastructure/repositories/PanelLayoutRepository.js';
 import { SettingsRepository } from '../infrastructure/repositories/SettingsRepository.js';
 import { DockManager } from '../ui/components/DockManager.js';
-import { DockPanelHandler } from '../application/handlers/DockPanelHandler.js';
-import { MergePanelToTabHandler } from '../application/handlers/MergePanelToTabHandler.js';
-import { StackPanelHandler } from '../application/handlers/StackPanelHandler.js';
-import { ReorderPanelHandler } from '../application/handlers/ReorderPanelHandler.js';
 import { ResizeDockHandler } from '../application/handlers/ResizeDockHandler.js';
 import { ResetLayoutHandler } from '../application/handlers/ResetLayoutHandler.js';
 import { UndoRedoManager } from '../application/UndoRedoManager.js';
@@ -171,10 +167,6 @@ export async function initializeApplication(): Promise<ApplicationContext> {
 
     // Register layout-related command handlers (depend on layoutStore)
     console.log('[ApplicationInitializer]   ↳ Registering layout command handlers...');
-    appService.registerCommandHandler('DockPanelCommand', new DockPanelHandler(layoutStore));
-    appService.registerCommandHandler('MergePanelToTabCommand', new MergePanelToTabHandler(layoutStore));
-    appService.registerCommandHandler('StackPanelCommand', new StackPanelHandler(layoutStore));
-    appService.registerCommandHandler('ReorderPanelCommand', new ReorderPanelHandler(layoutStore));
     appService.registerCommandHandler('ResizeDockCommand', new ResizeDockHandler(layoutStore));
     appService.registerCommandHandler('ResetLayoutCommand', new ResetLayoutHandler(layoutStore, panelLayoutRepository));
 

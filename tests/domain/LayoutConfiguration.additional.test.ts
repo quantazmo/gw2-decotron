@@ -8,8 +8,6 @@
  *   186 – _validateTree: null node push error message
  *   187 – _validateTree: null node return
  *   197 – _validateTree: invalid panelId in PanelNode
- *   207 – _validateTree: invalid panelId in TabGroupNode panels
- *   213 – _validateTree: TabGroupNode activeIndex out of bounds
  *   226 – _validateTree: SplitNode invalid direction
  *   232 – _validateTree: unknown node type
  */
@@ -17,7 +15,6 @@ import { describe, test, expect } from 'vitest';
 import {
     DockLayoutConfiguration,
     createPanelNode,
-    createTabGroupNode,
     createSplitNode,
     removeNode,
     type DockLayoutNode,
@@ -117,66 +114,6 @@ describe('LayoutConfiguration — additional branch coverage', () => {
     });
 
     // ─────────────────────────────────────────────────────────────────────────
-    // _validateTree – invalid panelId in TabGroupNode.panels (line 207)
-    // ─────────────────────────────────────────────────────────────────────────
-    describe('validate – invalid panelId in TabGroupNode', () => {
-        test('reports error for unknown panelId inside a tab group', () => {
-            const tree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createSplitNode('horizontal', 0.5,
-                    createTabGroupNode([PANEL_IDS.LAYERS, 'bad-panel-id'], 0),  // triggers
-                    createPanelNode(PANEL_IDS.DECORATION_LIST)
-                )
-            );
-            const config = new DockLayoutConfiguration(tree);
-            const result = config.validate();
-            expect(result.valid).toBe(false);
-            expect(result.errors.some(e => e.includes('bad-panel-id'))).toBe(true);
-        });
-    });
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // _validateTree – TabGroupNode activeIndex out of bounds (line 213)
-    // ─────────────────────────────────────────────────────────────────────────
-    describe('validate – TabGroupNode activeIndex out of bounds', () => {
-        test('reports error when activeIndex is too high', () => {
-            const tree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createTabGroupNode([PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST], 99) // activeIndex 99 triggers
-            );
-            const config = new DockLayoutConfiguration(tree);
-            const result = config.validate();
-            expect(result.valid).toBe(false);
-            expect(result.errors.some(e => e.includes('activeIndex'))).toBe(true);
-        });
-
-        test('reports error when activeIndex is negative', () => {
-            const tree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createTabGroupNode([PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST], -1) // negative triggers
-            );
-            const config = new DockLayoutConfiguration(tree);
-            const result = config.validate();
-            expect(result.valid).toBe(false);
-            expect(result.errors.some(e => e.includes('activeIndex'))).toBe(true);
-        });
-
-        test('reports error when activeIndex is not a number', () => {
-            const tree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createSplitNode('horizontal', 0.5,
-                    runtimeInput<DockLayoutNode>({ type: 'tabgroup', panels: [PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST], activeIndex: 'zero' }),
-                    createPanelNode(PANEL_IDS.DECORATION_LIST) // duplicate intentional — testing activeIndex error, not completeness
-                )
-            );
-            const config = new DockLayoutConfiguration(runtimeInput<DockLayoutNode>(tree));
-            const result = config.validate();
-            expect(result.valid).toBe(false);
-            expect(result.errors.some(e => e.includes('activeIndex'))).toBe(true);
-        });
-    });
-
-    // ─────────────────────────────────────────────────────────────────────────
     // _validateTree – SplitNode invalid direction (line 226)
     // ─────────────────────────────────────────────────────────────────────────
     describe('validate – SplitNode invalid direction', () => {
@@ -217,28 +154,6 @@ describe('LayoutConfiguration — additional branch coverage', () => {
             const result = config.validate();
             expect(result.valid).toBe(false);
             expect(result.errors.some(e => e.includes('Unknown') || e.includes('weird'))).toBe(true);
-        });
-    });
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // TabGroupNode panels with null (exercises null panels branch in _validateTree)
-    // _validateTree handles null panels gracefully, but _collectPanelIds will throw.
-    // ─────────────────────────────────────────────────────────────────────────
-    describe('validate – TabGroupNode with null panels', () => {
-        test('throws or reports error when tabgroup has null panels (crashes in collectPanelIds)', () => {
-            const tree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createSplitNode('horizontal', 0.5,
-                    runtimeInput<DockLayoutNode>({ type: 'tabgroup', panels: null, activeIndex: 0 }), // null panels
-                    createSplitNode('horizontal', 0.5,
-                        createPanelNode(PANEL_IDS.LAYERS),
-                        createPanelNode(PANEL_IDS.DECORATION_LIST)
-                    )
-                )
-            );
-            const config = new DockLayoutConfiguration(tree);
-            // _validateTree handles null panels, but _collectPanelIds throws on null spread
-            expect(() => config.validate()).toThrow();
         });
     });
 });

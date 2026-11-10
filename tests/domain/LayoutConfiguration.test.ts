@@ -5,7 +5,6 @@
 import {
     DockLayoutConfiguration,
     createPanelNode,
-    createTabGroupNode,
     createSplitNode,
     findNode,
     removeNode,
@@ -31,10 +30,6 @@ function requirePanelNode(node: DockLayoutNode): asserts node is Extract<DockLay
     if (node.type !== 'panel') throw new Error('Expected panel node');
 }
 
-function requireTabGroupNode(node: DockLayoutNode): asserts node is Extract<DockLayoutNode, { type: 'tabgroup' }> {
-    if (node.type !== 'tabgroup') throw new Error('Expected tab group node');
-}
-
 // ─────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────
@@ -42,7 +37,6 @@ function requireTabGroupNode(node: DockLayoutNode): asserts node is Extract<Dock
 function collectPanelIds(node: DockLayoutNode | null): string[] {
     if (!node) return [];
     if (node.type === 'panel') return [node.panelId];
-    if (node.type === 'tabgroup') return [...node.panels];
     if (node.type === 'split') return [...collectPanelIds(node.first), ...collectPanelIds(node.second)];
     return [];
 }
@@ -189,35 +183,6 @@ describe('LayoutConfiguration', () => {
     });
 
     // ──────────────────────────────────────
-    // Validation: TabGroupNode min 2 panels
-    // ──────────────────────────────────────
-    describe('validation - TabGroupNode min 2 panels', () => {
-        test('rejects TabGroupNode with fewer than 2 panels', () => {
-            const tree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createSplitNode('horizontal', 0.5,
-                    createTabGroupNode([PANEL_IDS.LAYERS], 0), // only 1 panel — invalid
-                    createPanelNode(PANEL_IDS.DECORATION_LIST)
-                )
-            );
-            const config = new DockLayoutConfiguration(tree, 1);
-            const result = config.validate();
-            expect(result.valid).toBe(false);
-            expect(result.errors.some(e => e.includes('TabGroupNode'))).toBe(true);
-        });
-
-        test('accepts TabGroupNode with exactly 2 panels', () => {
-            const tree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createTabGroupNode([PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST], 0)
-            );
-            const config = new DockLayoutConfiguration(tree, 1);
-            const result = config.validate();
-            expect(result.valid).toBe(true);
-        });
-    });
-
-    // ──────────────────────────────────────
     // Validation: depth limit ≤ 10
     // ──────────────────────────────────────
     describe('validation - depth limit', () => {
@@ -294,17 +259,6 @@ describe('LayoutConfiguration', () => {
             expect(found).toBeNull();
         });
 
-        test('converts a 2-panel TabGroupNode to a PanelNode when one panel is removed', () => {
-            const tree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createTabGroupNode([PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST], 0)
-            );
-            const newTree = removeNode(tree, PANEL_IDS.DECORATION_LIST);
-            const found = requireFoundNode(findNode(newTree, n => n.type === 'panel' && n.panelId === PANEL_IDS.LAYERS));
-            requirePanelNode(found.node);
-            expect(found.node.type).toBe('panel');
-        });
-
         test('returns original tree when panelId is not found', () => {
             const tree = createPanelNode(PANEL_IDS.MAP);
             const newTree = removeNode(tree, PANEL_IDS.LAYERS);
@@ -316,22 +270,6 @@ describe('LayoutConfiguration', () => {
     // Tree traversal: replaceNode
     // ──────────────────────────────────────
     describe('replaceNode()', () => {
-        test('replaces a matching PanelNode with a TabGroupNode', () => {
-            const tree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createPanelNode(PANEL_IDS.LAYERS)
-            );
-            const tabGroup = createTabGroupNode([PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST], 0);
-            const newTree = replaceNode(
-                tree,
-                n => n.type === 'panel' && n.panelId === PANEL_IDS.LAYERS,
-                tabGroup
-            );
-            const found = requireFoundNode(findNode(newTree, n => n.type === 'tabgroup'));
-            requireTabGroupNode(found.node);
-            expect(found.node.panels).toContain(PANEL_IDS.LAYERS);
-        });
-
         test('replaces the root node when predicate matches root', () => {
             const tree = createPanelNode(PANEL_IDS.MAP);
             const replacement = createPanelNode(PANEL_IDS.LAYERS);

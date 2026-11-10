@@ -9,8 +9,7 @@ import { DockPanelLayoutStore } from '../../src/ui/stores/DockPanelLayoutStore.j
 import {
     DockLayoutConfiguration,
     createPanelNode,
-    createSplitNode,
-    createTabGroupNode
+    createSplitNode
 } from '../../src/domain/DockLayoutConfiguration.js';
 import { PANEL_IDS } from '../../src/config/constants.js';
 
@@ -170,22 +169,6 @@ describe('DockManager Integration', () => {
             expect(mapContentAfter).toBe(mapContentBefore);
         });
 
-        test('switching from split to tab layout changes DOM structure', () => {
-            dockManager = new DockManager(rootElement, layoutStore, panelContentMap, null, eventBus);
-            dockManager.mount();
-
-            // Initially no tab group
-            expect(rootElement.querySelector('.tabbed-container')).toBeNull();
-
-            // Transition to a layout with tabs
-            const tabbedTree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createTabGroupNode([PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST])
-            );
-            layoutStore.setState(new DockLayoutConfiguration(tabbedTree));
-
-            expect(rootElement.querySelector('.tabbed-container')).not.toBeNull();
-        });
     });
 
     // ─────────────────────────────────────────────────────────────────────────

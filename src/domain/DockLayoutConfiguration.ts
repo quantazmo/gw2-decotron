@@ -16,9 +16,8 @@ const REQUIRED_PANEL_IDS = [PANEL_IDS.MAP, PANEL_IDS.LAYERS, PANEL_IDS.DECORATIO
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type PanelNode = { type: 'panel'; panelId: string };
-export type TabGroupNode = { type: 'tabgroup'; panels: string[]; activeIndex: number };
 export type SplitNode = { type: 'split'; direction: 'horizontal' | 'vertical'; ratio: number; first: DockLayoutNode; second: DockLayoutNode };
-export type DockLayoutNode = PanelNode | TabGroupNode | SplitNode;
+export type DockLayoutNode = PanelNode | SplitNode;
 export type DockNodePath = Array<'first' | 'second'>;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -32,16 +31,6 @@ export type DockNodePath = Array<'first' | 'second'>;
  */
 export function createPanelNode(panelId: string): PanelNode {
     return { type: 'panel', panelId };
-}
-
-/**
- * Create a TabGroupNode leaf (2+ panels sharing a tab bar).
- * @param {string[]} panels
- * @param {number} [activeIndex=0]
- * @returns {{ type: 'tabgroup', panels: string[], activeIndex: number }}
- */
-export function createTabGroupNode(panels: string[], activeIndex: number = 0): TabGroupNode {
-    return { type: 'tabgroup', panels: [...panels], activeIndex };
 }
 
 /**
@@ -86,8 +75,6 @@ export function findNode(tree: DockLayoutNode | null, predicate: (node: DockLayo
  *
  * Rules:
  * - PanelNode directly under a SplitNode → replace the SplitNode with the other child
- * - Panel in a TabGroupNode with 3+ panels → splice it out
- * - Panel in a TabGroupNode with 2 panels → convert TabGroupNode to a PanelNode
  *
  * @param {object} tree
  * @param {string} panelId
@@ -100,7 +87,6 @@ export function removeNode(tree: DockLayoutNode, panelId: string): DockLayoutNod
 function _containsPanel(node: DockLayoutNode | null, panelId: string): boolean {
     if (!node) return false;
     if (node.type === 'panel') return node.panelId === panelId;
-    if (node.type === 'tabgroup') return node.panels.includes(panelId);
     if (node.type === 'split') {
         return _containsPanel(node.first, panelId) || _containsPanel(node.second, panelId);
     }
@@ -113,16 +99,6 @@ function _removeNode(node: DockLayoutNode, panelId: string): DockLayoutNode {
     if (node.type === 'panel') {
         // Leaf not matched — return as-is (the SplitNode parent handles replacement)
         return node;
-    }
-
-    if (node.type === 'tabgroup') {
-        if (!node.panels.includes(panelId)) return node;
-        const remaining = node.panels.filter(p => p !== panelId);
-        if (remaining.length === 1) {
-            return createPanelNode(remaining[0]);
-        }
-        const newActiveIndex = Math.min(node.activeIndex, remaining.length - 1);
-        return createTabGroupNode(remaining, newActiveIndex);
     }
 
     if (node.type === 'split') {
@@ -177,7 +153,6 @@ export function replaceNode(tree: DockLayoutNode | null, predicate: (node: DockL
 function _collectPanelIds(node: DockLayoutNode | null, result: string[] = []): string[] {
     if (!node) return result;
     if (node.type === 'panel') { result.push(node.panelId); return result; }
-    if (node.type === 'tabgroup') { result.push(...node.panels); return result; }
     if (node.type === 'split') {
         _collectPanelIds(node.first, result);
         _collectPanelIds(node.second, result);
@@ -207,22 +182,6 @@ function _validateTree(node: DockLayoutNode | null, errors: string[], depth: num
     if (node.type === 'panel') {
         if (!VALID_PANEL_IDS.includes(node.panelId)) {
             errors.push(`Invalid panelId: "${node.panelId}"`);
-        }
-
-    } else if (node.type === 'tabgroup') {
-        if (!node.panels || node.panels.length < 2) {
-            errors.push(`TabGroupNode must have at least 2 panels (found ${node.panels ? node.panels.length : 0})`);
-        }
-        if (node.panels) {
-            node.panels.forEach(p => {
-                if (!VALID_PANEL_IDS.includes(p)) {
-                    errors.push(`TabGroupNode contains invalid panelId: "${p}"`);
-                }
-            });
-        }
-        const panelCount = node.panels ? node.panels.length : 0;
-        if (typeof node.activeIndex !== 'number' || node.activeIndex < 0 || node.activeIndex >= panelCount) {
-            errors.push(`TabGroupNode activeIndex ${node.activeIndex} out of bounds (panels.length=${panelCount})`);
         }
 
     } else if (node.type === 'split') {

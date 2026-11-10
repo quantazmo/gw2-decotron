@@ -4,18 +4,16 @@
  * Subscribes to LayoutStore and re-renders the layout tree as nested flexbox containers:
  *   SplitNode    → flex container (.split-node) with ratio-based children
  *   PanelNode    → DockRegion wrapper (.panel-wrapper)
- *   TabGroupNode → TabbedContainer (.tabbed-container) with clickable tabs
  */
 
 import { DockRegion } from './DockRegion.js';
-import { TabbedContainer } from './TabbedContainer.js';
 import { StackedContainer } from './StackedContainer.js';
 import { RibbonToolbar } from './RibbonToolbar.js';
 import { CreatePanel, type ExtendPatternValues } from './CreatePanel.js';
-import { DockLayoutConfiguration, replaceNode, createTabGroupNode, createSplitNode, createPanelNode, findNode } from '../../domain/DockLayoutConfiguration.js';
+import { DockLayoutConfiguration, replaceNode, createSplitNode, createPanelNode, findNode } from '../../domain/DockLayoutConfiguration.js';
 import { ResizeDockCommand } from '../../application/commands/ResizeDockCommand.js';
 import { LAYOUT, PANEL_IDS } from '../../config/constants.js';
-import type { DockLayoutNode, DockNodePath, PanelNode, SplitNode, TabGroupNode } from '../../domain/DockLayoutConfiguration.js';
+import type { DockLayoutNode, DockNodePath, PanelNode, SplitNode } from '../../domain/DockLayoutConfiguration.js';
 import type { AppService } from '../../application/AppService.js';
 import type { AppStore } from '../stores/AppStore.js';
 import type { ZoomStore } from '../stores/ZoomStore.js';
@@ -194,14 +192,6 @@ export class DockManager {
             this.rootElement.classList.add('has-ribbon');
         }
 
-        // Subscribe to tab activation events and update the layout tree activeIndex
-        if (this._eventBus) {
-            this._eventBus.subscribe('layout:tab-activated', (data: { panels: string[]; activeIndex: number }) => {
-                const { panels, activeIndex } = data;
-                this._onTabActivated(panels, activeIndex);
-            });
-        }
-
         // Subscribe to AppStore to track the loaded map name for the map panel title
         if (this._appStore) {
             this._appStore.subscribe((state) => {
@@ -313,9 +303,6 @@ export class DockManager {
         if (node.type === 'split') {
             return this._renderSplitNode(node, path);
         }
-        if (node.type === 'tabgroup') {
-            return this._renderTabGroupNode(node);
-        }
 
         // Fallback for unknown node types
         const fallback = document.createElement('div');
@@ -380,16 +367,6 @@ export class DockManager {
         return stacked.getElement();
     }
 
-    /** @private */
-    _renderTabGroupNode(node: TabGroupNode): HTMLElement {
-        const container = new TabbedContainer(node, this.panelContentMap, this._eventBus);
-
-        const wrapper = document.createElement('div');
-        wrapper.className = 'panel-wrapper tab-group-wrapper';
-        wrapper.appendChild(container.getElement());
-        return wrapper;
-    }
-
     /**
      * Handle browser window resize.
      * Debounces rapid resize events, then re-enforces minimum panel sizes by
@@ -436,27 +413,6 @@ export class DockManager {
                 }
             }
         });
-    }
-
-    /**
-     * Handle a tab-activated event: update the activeIndex on the matching TabGroupNode
-     * in the layout tree and commit to LayoutStore.
-     *
-     * @param {string[]} panels      Ordered panel IDs on the tab group that was clicked
-     * @param {number}   activeIndex New active index
-     * @private
-     */
-    _onTabActivated(panels: string[], activeIndex: number): void {
-        const layout = this.layoutStore.getState();
-        const newTree = replaceNode(
-            layout.tree,
-            node => node.type === 'tabgroup' &&
-                node.panels.length === panels.length &&
-                node.panels.every((p, i) => p === panels[i]),
-            createTabGroupNode(panels, activeIndex)
-        );
-        const newLayout = new DockLayoutConfiguration(newTree ?? layout.tree, layout.version);
-        this.layoutStore.setState(newLayout);
     }
 
     /**
