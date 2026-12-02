@@ -4,6 +4,7 @@ import { GW2Map } from "../../domain/GW2Map";
 import { Decoration } from "../../domain/Decoration";
 import { MapType } from "../../domain/MapType";
 import { GUILD_HALL_MAP_IDS } from "../../config/constants";
+import { Logger } from "../../application/Logger";
 
 function getMapType(map: GW2Map | null): MapType | null {
     if (!map) return null;
@@ -44,7 +45,7 @@ class AppStore {
     debugEnabled: boolean = true;
 
     constructor() {
-        console.log('[AppStore] 🚀 AppStore initialized');
+        Logger.info(this, '🚀 AppStore initialized');
     }
 
     /**
@@ -68,9 +69,9 @@ class AppStore {
         this.listeners.push(listener);
 
         if (this.debugEnabled) {
-            console.log(`[AppStore] 📥 SUBSCRIBE: ${this.listeners.length} listener${this.listeners.length > 1 ? 's' : ''} registered`);
+            Logger.info(this, `📥 SUBSCRIBE: ${this.listeners.length} listener${this.listeners.length > 1 ? 's' : ''} registered`);
             if (this.listeners.length > 3) {
-                console.log(`[AppStore] ⚠️  WARNING: Many listeners (${this.listeners.length}) - possible duplicate subscriptions`);
+                Logger.info(this, `⚠️  WARNING: Many listeners (${this.listeners.length}) - possible duplicate subscriptions`);
             }
         }
 
@@ -78,7 +79,7 @@ class AppStore {
         return () => {
             this.listeners = this.listeners.filter(l => l !== listener);
             if (this.debugEnabled) {
-                console.log(`[AppStore] 📤 UNSUBSCRIBE: ${this.listeners.length} listener${this.listeners.length !== 1 ? 's' : ''} remaining`);
+                Logger.info(this, `📤 UNSUBSCRIBE: ${this.listeners.length} listener${this.listeners.length !== 1 ? 's' : ''} remaining`);
             }
         };
     }
@@ -90,7 +91,7 @@ class AppStore {
      */
     dispatch(action: string, payload?: unknown): void {
         if (this.debugEnabled) {
-            console.log(`[AppStore] ⚡ DISPATCH: "${action}"`, payload);
+            Logger.info(this, `⚡ DISPATCH: "${action}"`, payload);
         }
 
         const previousState = { ...this.state };
@@ -251,12 +252,12 @@ class AppStore {
                 break;
 
             default:
-                console.warn(`[AppStore] ❌ Unknown action: ${action}`);
+                Logger.warn(this, `❌ Unknown action: ${action}`);
                 return;
         }
 
         if (this.debugEnabled) {
-            console.log(`[AppStore] ✅ State updated after "${action}":`, {
+            Logger.info(this, `✅ State updated after "${action}":`, {
                 layers: this.state.layers.length,
                 activeLayerId: this.state.activeLayerId,
                 hasLayout: !!this.state.layout,
@@ -290,16 +291,16 @@ class AppStore {
     private _notifyListeners(): void {
         const state = this.getState();
         if (this.debugEnabled) {
-            console.log(`[AppStore] 🔔 Notifying ${this.listeners.length} listener${this.listeners.length !== 1 ? 's' : ''}`);
+            Logger.info(this, `🔔 Notifying ${this.listeners.length} listener${this.listeners.length !== 1 ? 's' : ''}`);
         }
         this.listeners.forEach((listener, index) => {
             try {
                 if (this.debugEnabled) {
-                    console.log(`[AppStore]   ↳ Calling listener ${index + 1}/${this.listeners.length}`);
+                    Logger.info(this, `  ↳ Calling listener ${index + 1}/${this.listeners.length}`);
                 }
                 listener(state);
             } catch (error) {
-                console.error(`[AppStore] ❌ Error notifying listener ${index + 1}/${this.listeners.length}:`, error);
+                Logger.error(this, `❌ Error notifying listener ${index + 1}/${this.listeners.length}:`, error);
             }
         });
     }

@@ -3,6 +3,7 @@
  */
 import { HomesteadLayout } from '../domain/HomesteadLayout.ts';
 import { XmlLayoutAdapter } from '../infrastructure/XmlLayoutAdapter.ts';
+import { Logger } from './Logger.ts';
 
 type StoreDispatcher = { dispatch(action: string, payload?: unknown): void };
 
@@ -15,14 +16,14 @@ export class AppService {
     queryHandlers: Map<string, { execute?(query: unknown): unknown; handle?(query: unknown): unknown }>;
 
     constructor(layout: HomesteadLayout, xmlAdapter: XmlLayoutAdapter) {
-        console.log('[AppService] 🚀 AppService constructor called');
+        Logger.info(this, '🚀 AppService constructor called');
         this.layout = layout;
         this.xmlAdapter = xmlAdapter;
         this.appStore = null; // Will be set by ApplicationInitializer
         this.eventHandlers = {};
         this.commandHandlers = new Map();
         this.queryHandlers = new Map();
-        console.log('[AppService] ✅ AppService constructed');
+        Logger.info(this, '✅ AppService constructed');
     }
 
     /**
@@ -30,9 +31,9 @@ export class AppService {
      * @param {AppStore} store - The AppStore instance
      */
     setAppStore(store: StoreDispatcher): void {
-        console.log('[AppService] ⚡ setAppStore() called');
+        Logger.info(this, '⚡ setAppStore() called');
         this.appStore = store;
-        console.log('[AppService] ✅ AppStore reference set');
+        Logger.info(this, '✅ AppStore reference set');
     }
 
     /**
@@ -44,7 +45,7 @@ export class AppService {
      * @returns {AppService} Initialized AppService instance
      */
     static async createAsync(layout: HomesteadLayout, xmlAdapter: XmlLayoutAdapter): Promise<AppService> {
-        console.log('[AppService] ⚡ createAsync() called - loading handlers...');
+        Logger.info(this, '⚡ createAsync() called - loading handlers...');
         // Import all handlers dynamically using ES modules
         const { CreateLayerHandler } = await import('./handlers/CreateLayerHandler.js');
         const { DeleteLayerHandler } = await import('./handlers/DeleteLayerHandler.js');
@@ -65,11 +66,11 @@ export class AppService {
         const { GetMapHandler } = await import('./handlers/GetMapHandler.js');
         const { GetLayoutHandler } = await import('./handlers/GetLayoutHandler.js');
 
-        console.log('[AppService]   ↳ All handlers imported, creating instance...');
+        Logger.info(this, '  ↳ All handlers imported, creating instance...');
         const instance = new AppService(layout, xmlAdapter);
 
         // Register command handlers
-        console.log('[AppService]   ↳ Registering command handlers...');
+        Logger.info(this, '  ↳ Registering command handlers...');
         instance.commandHandlers.set(
             'CreateLayerCommand',
             new CreateLayerHandler(layout)
@@ -126,7 +127,7 @@ export class AppService {
         // after UndoRedoManager is created in ApplicationInitializer
 
         // Register query handlers
-        console.log('[AppService]   ↳ Registering query handlers...');
+        Logger.info(this, '  ↳ Registering query handlers...');
         instance.queryHandlers.set('GetLayersQuery', new GetLayersHandler(layout));
         instance.queryHandlers.set('GetMapQuery', new GetMapHandler(layout));
         instance.queryHandlers.set(
@@ -134,7 +135,7 @@ export class AppService {
             new GetLayoutHandler(layout)
         );
 
-        console.log(`[AppService] ✅ createAsync() complete - ${instance.commandHandlers.size} commands, ${instance.queryHandlers.size} queries registered`);
+        Logger.info(this, `✅ createAsync() complete - ${instance.commandHandlers.size} commands, ${instance.queryHandlers.size} queries registered`);
         return instance;
     }
 
@@ -148,7 +149,7 @@ export class AppService {
      */
     registerCommandHandler(commandType: string, handler: { execute(command: unknown): unknown }): void {
         this.commandHandlers.set(commandType, handler);
-        console.log(`[AppService] ✅ Registered command handler for "${commandType}"`);
+        Logger.info(this, `✅ Registered command handler for "${commandType}"`);
     }
 
     /**
@@ -184,7 +185,7 @@ export class AppService {
      * @returns {*} The result of the command execution
      */
     async execute(commandOrObject: unknown): Promise<unknown> {
-        console.log('[AppService] ⚡ execute() called with:', commandOrObject);
+        Logger.info(this, '⚡ execute() called with:', commandOrObject);
 
         if (!commandOrObject) {
             throw new Error('Command is required');
@@ -193,21 +194,21 @@ export class AppService {
         // Check if it's a plain object with type property (CQRS pattern)
         if (typeof (commandOrObject as { type?: string }).type === 'string') {
             const commandType = (commandOrObject as { type: string }).type;
-            console.log(`[AppService]   ↳ Command type: "${commandType}"`);
+            Logger.info(this, `  ↳ Command type: "${commandType}"`);
 
             const handler = this.commandHandlers.get(commandType);
 
             if (!handler) {
-                console.error(`[AppService] ❌ No handler found for command: ${commandType}`);
+                Logger.error(this, `❌ No handler found for command: ${commandType}`);
                 throw new Error(`No handler found for command: ${commandType}`);
             }
 
-            console.log(`[AppService]   ↳ Executing handler for "${commandType}"...`);
+            Logger.info(this, `  ↳ Executing handler for "${commandType}"...`);
             // Pass the payload to the handler (await in case it's async)
             // The handler expects properties as direct object properties
             const result = await handler.execute((commandOrObject as { payload?: unknown }).payload);
 
-            console.log(`[AppService]   ↳ Handler execution complete, publishing events...`);
+            Logger.info(this, `  ↳ Handler execution complete, publishing events...`);
             // Publish domain events - this will trigger event handlers
             // which update the AppStore (event-driven architecture)
             this.publishEvents();
@@ -216,11 +217,11 @@ export class AppService {
             // in ApplicationInitializer.js. We don't dispatch directly here anymore
             // to avoid double-dispatching. This is the event-driven pattern.
 
-            console.log(`[AppService] ✅ execute() complete for "${commandType}"`);
+            Logger.info(this, `✅ execute() complete for "${commandType}"`);
             return result;
         } else {
             // Assume it's a command instance
-            console.log(`[AppService]   ↳ Executing command instance...`);
+            Logger.info(this, `  ↳ Executing command instance...`);
             return this.executeCommand(commandOrObject);
         }
     }
@@ -311,22 +312,22 @@ export class AppService {
      * @private
      */
     publishEvents() {
-        console.log('[AppService] ⚡ publishEvents() called');
+        Logger.info(this, '⚡ publishEvents() called');
         // Get pending events from layout if it supports them
         const tmpl = this.layout as { getPendingEvents?(): unknown[]; clearPendingEvents?(): void };
         if (tmpl.getPendingEvents) {
             const events = tmpl.getPendingEvents();
-            console.log(`[AppService]   ↳ Found ${events.length} pending event(s)`);
+            Logger.info(this, `  ↳ Found ${events.length} pending event(s)`);
             events.forEach((event, index) => {
-                console.log(`[AppService]   ↳ Publishing event ${index + 1}/${events.length}: ${(event as { constructor: { name: string } }).constructor.name}`, event);
+                Logger.info(this, `  ↳ Publishing event ${index + 1}/${events.length}: ${(event as { constructor: { name: string } }).constructor.name}`, event);
                 this.publish(event as { constructor: { name: string } });
             });
             if (tmpl.clearPendingEvents) {
                 tmpl.clearPendingEvents();
-                console.log('[AppService]   ↳ Pending events cleared');
+                Logger.info(this, '  ↳ Pending events cleared');
             }
         } else {
-            console.log('[AppService]   🚫 No pending events or getPendingEvents not supported');
+            Logger.info(this, '  🚫 No pending events or getPendingEvents not supported');
         }
     }
 
@@ -337,22 +338,19 @@ export class AppService {
     publish(event: { constructor: { name: string } }): void {
         const eventType = event.constructor.name;
         const handlerCount = this.eventHandlers[eventType] ? this.eventHandlers[eventType].length : 0;
-        console.log(`[AppService] 📤 publish("${eventType}") - ${handlerCount} handler(s)`);
+        Logger.info(this, `📤 publish("${eventType}") - ${handlerCount} handler(s)`);
 
         if (this.eventHandlers[eventType]) {
             this.eventHandlers[eventType].forEach((handler, index) => {
                 try {
-                    console.log(`[AppService]   ↳ Calling handler ${index + 1}/${handlerCount} for "${eventType}"`);
+                    Logger.info(this, `  ↳ Calling handler ${index + 1}/${handlerCount} for "${eventType}"`);
                     handler(event);
                 } catch (error) {
-                    console.error(
-                        `[AppService] ❌ Error handling event ${eventType} (handler ${index + 1}/${handlerCount}):`,
-                        error
-                    );
+                    Logger.error(this, `❌ Error handling event ${eventType} (handler ${index + 1}/${handlerCount}):`, error);
                 }
             });
         } else {
-            console.log(`[AppService] ⚠️  No handlers registered for "${eventType}"`);
+            Logger.info(this, `⚠️  No handlers registered for "${eventType}"`);
         }
     }
 }

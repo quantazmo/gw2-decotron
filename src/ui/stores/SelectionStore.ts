@@ -4,6 +4,7 @@
  * Manages: activeLayerId, selectedDecorationIds (via SelectionSet)
  * Publishes: SELECTION_CHANGED events via EventBus
  */
+import { Logger } from '../../application/Logger.js';
 import { SelectionSet } from '../../domain/SelectionSet.js';
 
 type SelectionState = {
@@ -228,7 +229,7 @@ class SelectionStore {
             try {
                 listener(state);
             } catch (error) {
-                console.error('[SelectionStore] Error notifying listener:', error);
+                Logger.error(this, 'Error notifying listener:', error);
             }
         });
     }

@@ -260,25 +260,24 @@ export const LAYOUT = {
     MAX_TREE_DEPTH: 10,
 
     // localStorage key for persisted layout
-    LAYOUT_STORAGE_KEY: 'gw2-decoration-editor-layout'
-};
-
-// ==============================================================================
-// SETTINGS CONFIGURATION
-// ==============================================================================
-
-export const SETTINGS = {
-    // localStorage key for persisted settings
-    SETTINGS_STORAGE_KEY: 'gw2-decoration-editor-settings'
+    STORAGE_KEY: 'gw2-decotron-layout'
 };
 
 // ==============================================================================
 // DEBUG/DEVELOPMENT
 // ==============================================================================
 
+export enum LogLevel {
+    NONE = 0,
+    ERROR = 1,
+    WARN = 2,
+    INFO = 3,
+    DEBUG = 4
+}
+
 export const DEBUG = {
     // Enable debug logging
-    ENABLE_LOGGING: false,
+    LOG_LEVEL: LogLevel.WARN,
     LOG_API_CALLS: false,
     LOG_CACHE_OPERATIONS: false,
     LOG_COORDINATE_CONVERSIONS: false,

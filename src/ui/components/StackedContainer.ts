@@ -11,8 +11,8 @@
  * the user drags it.
  */
 
+import { SplitNode } from '../../domain/storage/UILayout.js';
 import { DividerResizer } from './DividerResizer.js';
-import { SplitNode } from '../../domain/DockLayoutConfiguration.ts';
 
 type DividerOptions = { minRatio?: number; maxRatio?: number };
 

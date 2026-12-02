@@ -9,6 +9,7 @@ import * as domHelpers from '../domHelpers.js';
 import * as eventBinders from '../eventBinders.js';
 import type { AppService } from '../../application/AppService.js';
 import type { EventBus } from '../EventBus.js';
+import { Logger } from '../../application/Logger.js';
 
 interface FileDropZoneOptions {
     useExistingUI?: boolean;
@@ -266,7 +267,7 @@ class FileDropZone {
                     this.showSuccess(`Loaded: ${file.name}`);
                 } else {
                     // Fallback: just execute the LoadLayoutCommand (won't complete full workflow)
-                    console.warn('[FileDropZone] completeLayoutLoadingWorkflow not available, using fallback');
+                    Logger.warn(this, 'completeLayoutLoadingWorkflow not available, using fallback');
                     const command = {
                         type: 'LoadLayoutCommand',
                         payload: {
@@ -280,7 +281,7 @@ class FileDropZone {
 
                 this.resetInput();
             } catch (error) {
-                console.error('Error loading layout:', error);
+                Logger.error(this, 'Error loading layout:', error);
                 if (this.eventBus) {
                     this.eventBus.publish('ERROR', {
                         message: 'Failed to load layout file'
@@ -309,7 +310,7 @@ class FileDropZone {
     showSuccess(message: string): void {
         if (this.useExistingUI) {
             // When using existing UI, just log success
-            console.log('[FileDropZone] ✅', message);
+            Logger.info(this, `✅ ${message}`);
             // Could publish a success event to EventBus if needed
             if (this.eventBus) {
                 this.eventBus.publish('FILE_LOADED', { message });
@@ -377,7 +378,7 @@ class FileDropZone {
             } catch (err) {
                 // AbortError means the user cancelled — not an error condition
                 if (!(err instanceof DOMException && err.name === 'AbortError')) {
-                    console.error('[FileDropZone] Error opening file picker:', err);
+                    Logger.error(this, 'Error opening file picker:', err);
                 }
             }
         } else {

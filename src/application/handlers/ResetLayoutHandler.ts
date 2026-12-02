@@ -6,22 +6,16 @@
  * removes the persisted entry from localStorage (via LayoutRepository.clear).
  */
 
-import { DockLayoutConfiguration } from '../../domain/DockLayoutConfiguration.js';
-import { DockPanelLayoutStore } from '../../ui/stores/DockPanelLayoutStore.ts';
-import { ResetLayoutCommand } from '../commands/ResetLayoutCommand.ts';
-
-type ClearableRepository = { clear(): void };
+import { UILayout } from '../../domain/storage/UILayout';
+import { LocalStorageRepository } from '../../infrastructure/repositories/LocalStorageRepository';
+import { DockPanelLayoutStore } from '../../ui/stores/DockPanelLayoutStore';
+import { ResetLayoutCommand } from '../commands/ResetLayoutCommand';
 
 export class ResetLayoutHandler {
     _layoutStore: DockPanelLayoutStore;
-    _repository: ClearableRepository | null;
+    _repository: LocalStorageRepository | null;
 
-    /**
-     * @param {import('../../ui/stores/LayoutStore.js').LayoutStore} layoutStore
-     * @param {import('../../infrastructure/repositories/LayoutRepository.js').LayoutRepository|null} [repository]
-     *   Optional. When provided, clear() is called to remove the persisted layout.
-     */
-    constructor(layoutStore: DockPanelLayoutStore, repository: ClearableRepository | null = null) {
+    constructor(layoutStore: DockPanelLayoutStore, repository: LocalStorageRepository | null = null) {
         this._layoutStore = layoutStore;
         this._repository = repository;
     }
@@ -38,11 +32,11 @@ export class ResetLayoutHandler {
      */
     handle(_command: ResetLayoutCommand): void {
         // Replace store state with the default layout
-        this._layoutStore.setState(DockLayoutConfiguration.createDefault());
+        this._layoutStore.setState(new UILayout());
 
         // Remove the persisted layout so the next load also uses the default
         if (this._repository) {
-            this._repository.clear();
+            this._repository.clear(UILayout);
         }
     }
 }

@@ -2,6 +2,7 @@
  * ZoomHandler - Manages zoom/pan interactions using native events
  * Integrates with ZoomStore for state management
  */
+import { Logger } from '../application/Logger.ts';
 import { ZOOM } from '../config/constants.js';
 import { ZoomScale, ZoomStore } from './stores/ZoomStore.ts';
 
@@ -159,7 +160,7 @@ export function createZoomHandler(svgElement: SVGElement, zoomStore: ZoomStore, 
             try {
                 callback(transformObj);
             } catch (error) {
-                console.error('Error in zoom callback:', error);
+                Logger.error('ZoomHandler', 'Error in zoom callback:', error);
             }
         });
 

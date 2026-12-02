@@ -5,6 +5,8 @@
  * Provides a cleaner interface for API operations with resilience features.
  */
 
+import { Logger } from "../../application/Logger";
+
 interface Gw2ApiAdapterOptions {
     maxRetries?: number;
     timeout?: number;
@@ -178,7 +180,7 @@ export class Gw2ApiAdapter {
 
                 if (attempt < this.maxRetries) {
                     const delayMs = this.retryDelay * Math.pow(2, attempt - 1); // Exponential backoff
-                    console.warn(
+                    Logger.warn(this,
                         `API call failed (attempt ${attempt}/${this.maxRetries}), ` +
                         `retrying in ${delayMs}ms: ${error instanceof Error ? error.message : String(error)}`
                     );

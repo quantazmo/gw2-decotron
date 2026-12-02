@@ -4,6 +4,8 @@
  * Supports subscribe, publish, unsubscribe operations
  */
 
+import { Logger } from "../application/Logger";
+
 class EventBus {
     subscribers: Record<string, Array<(data: unknown) => void>> = {};
     debugEnabled: boolean = true;
@@ -11,7 +13,7 @@ class EventBus {
     constructor() {
         this.subscribers = {};
         this.debugEnabled = true; // Enable debug logging
-        console.log('[EventBus] 🚀 EventBus initialized');
+        Logger.info(this, '🚀 EventBus initialized');
     }
 
     /**
@@ -39,9 +41,9 @@ class EventBus {
 
         const subscriberCount = this.subscribers[eventType].length;
         if (this.debugEnabled) {
-            console.log(`[EventBus] 📥 SUBSCRIBE: "${eventType}" (${subscriberCount} subscriber${subscriberCount > 1 ? 's' : ''})`);
+            Logger.info(this, `📥 SUBSCRIBE: "${eventType}" (${subscriberCount} subscriber${subscriberCount > 1 ? 's' : ''})`);
             if (subscriberCount > 1) {
-                console.log(`[EventBus] ⚠️  WARNING: Multiple subscribers (${subscriberCount}) for "${eventType}"`);
+                Logger.info(this, `⚠️  WARNING: Multiple subscribers (${subscriberCount}) for "${eventType}"`);
             }
         }
 
@@ -64,7 +66,7 @@ class EventBus {
         const handlerCount = this.subscribers[eventType] ? this.subscribers[eventType].length : 0;
 
         if (this.debugEnabled) {
-            console.log(`[EventBus] 📤 PUBLISH: "${eventType}" (${handlerCount} handler${handlerCount !== 1 ? 's' : ''})`, data);
+            Logger.info(this, `📤 PUBLISH: "${eventType}" (${handlerCount} handler${handlerCount !== 1 ? 's' : ''})`, data);
         }
 
         // Call all handlers for this event type
@@ -72,16 +74,16 @@ class EventBus {
             this.subscribers[eventType].forEach((handler, index) => {
                 try {
                     if (this.debugEnabled) {
-                        console.log(`[EventBus]   ↳ Calling handler ${index + 1}/${handlerCount}`);
+                        Logger.info(this, `  ↳ Calling handler ${index + 1}/${handlerCount}`);
                     }
                     handler(data);
                 } catch (error) {
-                    console.error(`[EventBus] ❌ Error in event handler ${index + 1}/${handlerCount} for ${eventType}:`, error);
+                    Logger.error(this, `❌ Error in event handler ${index + 1}/${handlerCount} for ${eventType}:`, error);
                 }
             });
         } else {
             if (this.debugEnabled) {
-                console.log(`[EventBus] ⚠️  No subscribers for "${eventType}"`);
+                Logger.info(this, `⚠️  No subscribers for "${eventType}"`);
             }
         }
     }
@@ -94,7 +96,7 @@ class EventBus {
     unsubscribe<T = unknown>(eventType: string, handler: (data: T) => void): void {
         if (!this.subscribers[eventType]) {
             if (this.debugEnabled) {
-                console.log(`[EventBus] ❌ UNSUBSCRIBE failed: No subscribers for "${eventType}"`);
+                Logger.info(this, `❌ UNSUBSCRIBE failed: No subscribers for "${eventType}"`);
             }
             return;
         }
@@ -107,14 +109,14 @@ class EventBus {
         const afterCount = this.subscribers[eventType].length;
 
         if (this.debugEnabled) {
-            console.log(`[EventBus] 📤 UNSUBSCRIBE: "${eventType}" (${afterCount} remaining)`);
+            Logger.info(this, `📤 UNSUBSCRIBE: "${eventType}" (${afterCount} remaining)`);
         }
 
         // Remove empty subscriber list
         if (this.subscribers[eventType].length === 0) {
             delete this.subscribers[eventType];
             if (this.debugEnabled) {
-                console.log(`[EventBus] 🗑️  Removed empty subscriber list for "${eventType}"`);
+                Logger.info(this, `🗑️  Removed empty subscriber list for "${eventType}"`);
             }
         }
     }

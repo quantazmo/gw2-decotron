@@ -8,6 +8,7 @@ import { EventBus } from '../EventBus.ts';
 import { UndoRedoManager } from '../../application/UndoRedoManager.ts';
 import { ToolModeStore } from '../stores/ToolModeStore.ts';
 import { SelectionStore } from '../stores/SelectionStore.ts';
+import { Logger } from '../../application/Logger.ts';
 
 type RibbonWindow = Window & {
     openFileDialog?: () => void;
@@ -478,7 +479,7 @@ export class RibbonToolbar {
 
             await this._loadXmlContent(xmlContent, fileName);
         } catch (error) {
-            console.error('[RibbonToolbar] Failed to load layout from URL:', error);
+            Logger.error(this, 'Failed to load layout from URL:', error);
             alert(`Failed to load layout from URL:\n${error instanceof Error ? error.message : String(error)}`);
         }
     }
@@ -512,7 +513,7 @@ export class RibbonToolbar {
         } else if ((window as RibbonWindow).completeLayoutLoadingWorkflow) {
             await (window as RibbonWindow).completeLayoutLoadingWorkflow!(xmlContent, fileName);
         } else {
-            console.warn('[RibbonToolbar] completeLayoutLoadingWorkflow not available, using fallback');
+            Logger.warn(this, 'completeLayoutLoadingWorkflow not available, using fallback');
             await this._appService?.execute({
                 type: 'LoadLayoutCommand',
                 payload: { xmlContent, fileName }

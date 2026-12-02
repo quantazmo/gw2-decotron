@@ -5,6 +5,8 @@
  * Provides event emitter pattern for state changes
  */
 
+import { Logger } from "../../application/Logger";
+
 export interface ZoomScale {
     (value: number): number;
     copy(): ZoomScale;
@@ -64,15 +66,15 @@ class ZoomEventEmitter {
      */
     emit(event: string, data: ZoomEventData): void {
         const listenerCount = this.listeners[event] ? this.listeners[event].length : 0;
-        console.log(`[ZoomEventEmitter] 📤 EMIT: "${event}" (${listenerCount} listener${listenerCount !== 1 ? 's' : ''})`, data);
+        Logger.info(this, `📤 EMIT: "${event}" (${listenerCount} listener${listenerCount !== 1 ? 's' : ''})`, data);
 
         if (this.listeners[event]) {
             this.listeners[event].forEach((callback, index) => {
                 try {
-                    console.log(`[ZoomEventEmitter]   ↳ Calling listener ${index + 1}/${listenerCount}`);
+                    Logger.info(this, `  ↳ Calling listener ${index + 1}/${listenerCount}`);
                     callback(data);
                 } catch (error) {
-                    console.error(`[ZoomEventEmitter] ❌ Error in ${event} listener ${index + 1}/${listenerCount}:`, error);
+                    Logger.error(this, `❌ Error in ${event} listener ${index + 1}/${listenerCount}:`, error);
                 }
             });
         }
@@ -144,7 +146,7 @@ export class ZoomStore {
         this.emitter = new ZoomEventEmitter();
 
         this.debugEnabled = true; // Enable debug logging
-        console.log('[ZoomStore] 🚀 ZoomStore initialized');
+        Logger.info(this, '🚀 ZoomStore initialized');
     }
 
     /**
@@ -157,7 +159,7 @@ export class ZoomStore {
      */
     initialize(xZoomScale: ZoomScale, yZoomScale: ZoomScale, xBaseScale: ZoomScale, yBaseScale: ZoomScale): void {
         if (this.debugEnabled) {
-            console.log('[ZoomStore] ⚡ INITIALIZE called');
+            Logger.info(this, '⚡ INITIALIZE called');
         }
 
         if (!xZoomScale || !yZoomScale || !xBaseScale || !yBaseScale) {
@@ -178,7 +180,7 @@ export class ZoomStore {
         this.historyIndex = 0;
 
         if (this.debugEnabled) {
-            console.log('[ZoomStore] ✅ Initialized with scales, emitting change event');
+            Logger.info(this, '✅ Initialized with scales, emitting change event');
         }
 
         this.emitter.emit('change', {
@@ -196,7 +198,7 @@ export class ZoomStore {
      */
     setZoom(newXZoom: ZoomScale, newYZoom: ZoomScale): void {
         if (this.debugEnabled) {
-            console.log('[ZoomStore] ⚡ SETZOOM called');
+            Logger.info(this, '⚡ SETZOOM called');
         }
 
         if (!newXZoom || !newYZoom) {
@@ -207,7 +209,7 @@ export class ZoomStore {
         this.yZoom = newYZoom;
 
         if (this.debugEnabled) {
-            console.log('[ZoomStore] ✅ Zoom updated, emitting change event');
+            Logger.info(this, '✅ Zoom updated, emitting change event');
         }
 
         this.emitter.emit('change', {

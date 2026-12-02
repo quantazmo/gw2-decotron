@@ -2,17 +2,21 @@
  * Mock localStorage for testing
  * Simulates browser localStorage API with in-memory storage
  */
+
 export class LocalStorageMock {
+    store: any;
+    quotaExceeded: boolean;
+
     constructor() {
         this.store = {};
         this.quotaExceeded = false;
     }
 
-    getItem(key) {
+    getItem(key: string) {
         return this.store[key] || null;
     }
 
-    setItem(key, value) {
+    setItem(key: string, value: any) {
         if (this.quotaExceeded) {
             const error = new Error('QuotaExceededError');
             error.name = 'QuotaExceededError';
@@ -21,7 +25,7 @@ export class LocalStorageMock {
         this.store[key] = String(value);
     }
 
-    removeItem(key) {
+    removeItem(key: string) {
         delete this.store[key];
     }
 
@@ -29,7 +33,7 @@ export class LocalStorageMock {
         this.store = {};
     }
 
-    key(index) {
+    key(index: number) {
         const keys = Object.keys(this.store);
         return keys[index] || null;
     }

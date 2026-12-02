@@ -10,10 +10,8 @@ import { DockRegion } from './DockRegion.js';
 import { StackedContainer } from './StackedContainer.js';
 import { RibbonToolbar } from './RibbonToolbar.js';
 import { CreatePanel, type ExtendPatternValues } from './CreatePanel.js';
-import { DockLayoutConfiguration, replaceNode, createSplitNode, createPanelNode, findNode } from '../../domain/DockLayoutConfiguration.js';
 import { ResizeDockCommand } from '../../application/commands/ResizeDockCommand.js';
 import { LAYOUT, PANEL_IDS } from '../../config/constants.js';
-import type { DockLayoutNode, DockNodePath, PanelNode, SplitNode } from '../../domain/DockLayoutConfiguration.js';
 import type { AppService } from '../../application/AppService.js';
 import type { AppStore } from '../stores/AppStore.js';
 import type { ZoomStore } from '../stores/ZoomStore.js';
@@ -22,6 +20,7 @@ import type { UndoRedoManager } from '../../application/UndoRedoManager.js';
 import type { ToolModeStore } from '../stores/ToolModeStore.js';
 import type { SelectionStore } from '../stores/SelectionStore.js';
 import type { DockPanelLayoutStore } from '../stores/DockPanelLayoutStore.js';
+import { DockLayoutNode, PanelNode, SplitNode, UILayout } from '../../domain/storage/UILayout.js';
 
 /** Minimum interval (ms) between resize re-renders to avoid layout thrashing. */
 const RESIZE_DEBOUNCE_MS = 150;
@@ -33,6 +32,8 @@ const PANEL_LABELS: Record<string, string> = {
     decorationList: 'Decoration List',
     create: 'Create'
 };
+
+export type DockNodePath = Array<'first' | 'second'>;
 
 export class DockManager {
     private rootElement: HTMLElement;
@@ -259,26 +260,26 @@ export class DockManager {
     }
 
     _renderMoveMode(tree: DockLayoutNode): HTMLElement {
-        const split = findNode(tree, node => node.type === 'split' &&
-            findNode(node, child => child.type === 'panel' && child.panelId === PANEL_IDS.MAP) !== null);
+        const split = UILayout.findNode(tree, node => node.type === 'split' &&
+            UILayout.findNode(node, child => child.type === 'panel' && child.panelId === PANEL_IDS.MAP) !== null);
         const splitNode = split?.node.type === 'split' ? split.node : null;
         if (this._createMapRatio === null) {
             const storedWidth = Number(localStorage.getItem(CREATE_PANEL_WIDTH_KEY));
             const mapRatio = splitNode
-                ? (findNode(splitNode.first, node => node.type === 'panel' && node.panelId === PANEL_IDS.MAP) ? splitNode.ratio : 1 - splitNode.ratio)
+                ? (UILayout.findNode(splitNode.first, node => node.type === 'panel' && node.panelId === PANEL_IDS.MAP) ? splitNode.ratio : 1 - splitNode.ratio)
                 : 0.8125;
             this._createMapRatio = Number.isFinite(storedWidth) && storedWidth >= 0.1 && storedWidth <= 0.5
                 ? 1 - storedWidth
                 : mapRatio;
         }
 
-        const mapNode = createPanelNode(PANEL_IDS.MAP);
-        const createNode = createPanelNode('create');
-        const mapFirst = !splitNode || !!findNode(splitNode.first, node => node.type === 'panel' && node.panelId === PANEL_IDS.MAP);
+        const mapNode = UILayout.createPanelNode(PANEL_IDS.MAP);
+        const createNode = UILayout.createPanelNode('create');
+        const mapFirst = !splitNode || !!UILayout.findNode(splitNode.first, node => node.type === 'panel' && node.panelId === PANEL_IDS.MAP);
         const map = this._renderNode(mapNode, []);
         const create = this._renderPanelNode(createNode);
         const ratio = mapFirst ? this._createMapRatio : 1 - this._createMapRatio;
-        const customSplit = createSplitNode('vertical', ratio, mapFirst ? mapNode : createNode, mapFirst ? createNode : mapNode);
+        const customSplit = UILayout.createSplitNode('vertical', ratio, mapFirst ? mapNode : createNode, mapFirst ? createNode : mapNode);
         const first = mapFirst ? map : create;
         const second = mapFirst ? create : map;
         const divider = new StackedContainer(customSplit, first, second, newRatio => {
@@ -347,9 +348,9 @@ export class DockManager {
         // Detect which child contains the map to compute appropriate ratio constraints.
         // This enforces the MAP_MIN_RATIO constraint both visually (DividerResizer clamping)
         // and structurally (ResizeDockCommand handler).
-        const mapInFirst = findNode(node.first, n => n.type === 'panel' && n.panelId === PANEL_IDS.MAP) !== null;
+        const mapInFirst = UILayout.findNode(node.first, n => n.type === 'panel' && n.panelId === PANEL_IDS.MAP) !== null;
         const mapInSecond = !mapInFirst &&
-            findNode(node.second, n => n.type === 'panel' && n.panelId === PANEL_IDS.MAP) !== null;
+            UILayout.findNode(node.second, n => n.type === 'panel' && n.panelId === PANEL_IDS.MAP) !== null;
 
         const dividerOptions: { minRatio?: number; maxRatio?: number } = {};
         if (mapInFirst) {
@@ -425,12 +426,12 @@ export class DockManager {
      */
     _onDividerMoved(splitNode: SplitNode, newRatio: number): void {
         const layout = this.layoutStore.getState();
-        const newTree = replaceNode(
+        const newTree = UILayout.replaceNode(
             layout.tree,
             node => node === splitNode,
-            createSplitNode(splitNode.direction, newRatio, splitNode.first, splitNode.second)
+            UILayout.createSplitNode(splitNode.direction, newRatio, splitNode.first, splitNode.second)
         );
-        const newLayout = new DockLayoutConfiguration(newTree ?? layout.tree, layout.version);
+        const newLayout = new UILayout({ tree: newTree ?? layout.tree, version: layout.version });
         this.layoutStore.setState(newLayout);
     }
 }

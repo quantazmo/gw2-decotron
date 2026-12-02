@@ -1,19 +1,18 @@
 /**
  * Gw2MapRepository
  * 
- * Implements MapRepository using the GW2 API via gw2api.js.
  * Provides access to Guild Wars 2 map data with caching support.
  */
-import { MapRepository } from './MapRepository.js';
-import { GW2Map } from '../../domain/GW2Map.js';
-import { MapBoundary } from '../../domain/MapBoundary.js';
-import { Coordinate } from '../../domain/Coordinate.js';
-import type { MapTile } from '../../domain/GW2Map.js';
+import { GW2Map } from '../../domain/GW2Map';
+import { MapBoundary } from '../../domain/MapBoundary';
+import { Coordinate } from '../../domain/Coordinate';
+import type { MapTile } from '../../domain/GW2Map';
 import type {
     Gw2ApiMapData,
     Gw2CoordinatePair,
     Gw2CoordinateRect,
-} from '../adapters/Gw2ApiAdapter.js';
+} from '../adapters/Gw2ApiAdapter';
+import { Logger } from '../../application/Logger';
 
 interface CachedMap {
     id: number;
@@ -38,7 +37,7 @@ function isCachedMap(value: unknown): value is CachedMap {
         typeof map.floor === 'number';
 }
 
-export class Gw2MapRepository extends MapRepository {
+export class Gw2MapRepository {
     private readonly gw2Api: import('../adapters/Gw2ApiAdapter.js').Gw2ApiAdapter;
     private readonly cacheAdapter: import('../adapters/LocalStorageCacheAdapter.js').LocalStorageCacheAdapter | null;
     private readonly inMemoryCache: Map<number, GW2Map>;
@@ -47,7 +46,6 @@ export class Gw2MapRepository extends MapRepository {
         gw2ApiAdapter: import('../adapters/Gw2ApiAdapter.js').Gw2ApiAdapter,
         cacheAdapter: import('../adapters/LocalStorageCacheAdapter.js').LocalStorageCacheAdapter | null
     ) {
-        super();
         this.gw2Api = gw2ApiAdapter;
         this.cacheAdapter = cacheAdapter;
         this.inMemoryCache = new Map(); // mapId -> GW2Map
@@ -342,7 +340,7 @@ export class Gw2MapRepository extends MapRepository {
                 }
             }
         } catch (error) {
-            console.warn(`[Gw2MapRepository] Could not load floor data for map ${mapData.id}: ${errorMessage(error)}`);
+            Logger.warn(this, `Could not load floor data for map ${mapData.id}: ${errorMessage(error)}`);
         }
 
         // Fallback: if no boundary was set, create a rectangular one from map_rect

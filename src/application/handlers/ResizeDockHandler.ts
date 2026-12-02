@@ -11,7 +11,6 @@
  */
 
 import {
-    DockLayoutConfiguration,
     DockLayoutNode,
     DockNodePath,
     SplitNode,
@@ -19,6 +18,7 @@ import {
     findNode,
 } from '../../domain/DockLayoutConfiguration.js';
 import { LAYOUT, PANEL_IDS } from '../../config/constants.js';
+import { UILayout } from '../../domain/storage/UILayout.ts';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Private helpers
@@ -100,13 +100,13 @@ export class ResizeDockHandler {
 
     /**
      * @param {import('../commands/ResizeDockCommand.js').ResizeDockCommand} command
-     * @returns {DockLayoutConfiguration}
+     * @returns {UILayout}
      */
-    execute(command: import('../commands/ResizeDockCommand.ts').ResizeDockCommand): DockLayoutConfiguration {
+    execute(command: import('../commands/ResizeDockCommand.ts').ResizeDockCommand): UILayout {
         return this.handle(command);
     }
 
-    handle(command: import('../commands/ResizeDockCommand.ts').ResizeDockCommand): DockLayoutConfiguration {
+    handle(command: import('../commands/ResizeDockCommand.ts').ResizeDockCommand): UILayout {
         const { splitNodePath, newRatio } = command;
         const currentLayout = this.layoutStore.getState();
 
@@ -142,7 +142,7 @@ export class ResizeDockHandler {
             node => createSplitNode(node.direction, clampedRatio, node.first, node.second)
         );
 
-        const newLayout = new DockLayoutConfiguration(updatedTree, currentLayout.version);
+        const newLayout = new UILayout({ tree: updatedTree, version: currentLayout.version });
         const validation = newLayout.validate();
         if (!validation.valid) {
             throw new Error(

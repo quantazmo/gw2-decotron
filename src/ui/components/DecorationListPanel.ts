@@ -19,6 +19,7 @@ import { SelectionStore } from '../stores/SelectionStore.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import ContextMenu from './ContextMenu.js';
 import { DecorationInfoDialog } from './DecorationInfoDialog.js';
+import { Logger } from '../../application/Logger.js';
 
 type SortMode = 'oldest' | 'newest' | 'az' | 'za';
 
@@ -556,7 +557,7 @@ class DecorationListPanel {
                 }
             });
         } catch (error) {
-            console.error('[DecorationListPanel] Error merging layer:', error);
+            Logger.error(this, 'Error merging layer:', error);
             this.eventBus.publish('ERROR', { message: 'Failed to merge layer' });
         }
     }

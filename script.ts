@@ -1,14 +1,15 @@
-import { scaleLinear, type LinearScale, type ZoomTransform } from './src/ui/scaleFactory.ts';
-import { createZoomHandler } from './src/ui/ZoomHandler.js';
-import { UI_LAYOUT, ZOOM } from './src/config/constants.js';
-import { ZoomCalculationService } from './src/domain/ZoomCalculationService.js';
-import { initializeApplication } from './src/initialization/ApplicationInitializer.js';
-import { zoomStore } from './src/ui/stores/ZoomStore.js';
-import { XmlLayoutAdapter } from './src/infrastructure/XmlLayoutAdapter.js';
-import { MapViewer } from './src/ui/components/MapViewer.js';
-import { LayerPanel } from './src/ui/components/LayerPanel.js';
-import { ToolPanel } from './src/ui/components/ToolPanel.js';
-import { FileDropZone } from './src/ui/components/FileDropZone.js';
+import { scaleLinear, type LinearScale, type ZoomTransform } from './src/ui/scaleFactory';
+import { createZoomHandler } from './src/ui/ZoomHandler';
+import { UI_LAYOUT, ZOOM } from './src/config/constants';
+import { ZoomCalculationService } from './src/domain/ZoomCalculationService';
+import { initializeApplication } from './src/initialization/ApplicationInitializer';
+import { zoomStore } from './src/ui/stores/ZoomStore';
+import { MapViewer } from './src/ui/components/MapViewer';
+import { LayerPanel } from './src/ui/components/LayerPanel';
+import { ToolPanel } from './src/ui/components/ToolPanel';
+import { FileDropZone } from './src/ui/components/FileDropZone';
+import { DecorationDisplayMode, UserSettings } from './src/domain/storage/UserSettings.js';
+import { Logger } from './src/application/Logger.js';
 
 type AppContextLike = {
     appStore: { getState: () => any; subscribe: (listener: (state: any) => void) => void; dispatch: (action: string, payload?: any) => void };
@@ -48,51 +49,49 @@ declare global {
 }
 
 // ============================================================================
-// REFACTORED ARCHITECTURE INITIALIZATION
+// ARCHITECTURE INITIALIZATION
 // ============================================================================
-// Initialize the refactored architecture
+// Initialize the architecture
 let appContext: AppContextLike | null = null;
+const FILENAME = 'script.ts';
 
-async function setupRefactoredArchitecture() {
-    console.log('[script.js] 🚀 ========== SETUP REFACTORED ARCHITECTURE ==========');
+const setupArchitecture = async () => {
+    Logger.info(FILENAME, '🚀 ========== SETUP ARCHITECTURE ==========');
     try {
-        console.log('[script.js]   ↳ Calling initializeApplication()...');
+        Logger.info(FILENAME, '  ↳ Calling initializeApplication()...');
         appContext = await initializeApplication();
-        console.log('[script.js] ✅ Refactored architecture initialized successfully');
-        decorationDisplayMode = appContext.settingsRepository?.load().decorationDisplayMode ?? 'small';
-        appContext.eventBus.subscribe('decoration:display-mode-changed', ({ mode }: { mode: 'small' | 'large' | 'icon' }) => {
+        Logger.info(FILENAME, '✅ Initialized successfully');
+        decorationDisplayMode = appContext.storageRepository.load(UserSettings).decorationDisplayMode;
+        appContext.eventBus.subscribe('decoration:display-mode-changed', ({ mode }: { mode: DecorationDisplayMode }) => {
             if (mode !== 'small' && mode !== 'large' && mode !== 'icon') return;
             decorationDisplayMode = mode;
             mapViewer?.setDecorationDisplayMode(mode);
-            const settings = appContext?.settingsRepository?.load();
-            if (settings && settings.decorationDisplayMode !== mode) {
-                appContext.settingsRepository.save({ ...settings, decorationDisplayMode: mode });
-            }
+            appContext!.storageRepository.save(UserSettings, { decorationDisplayMode: mode });
         });
         appContext.eventBus.publish('decoration:display-mode-changed', { mode: decorationDisplayMode });
 
         // Subscribe to AppStore changes to update UI
-        console.log('[script.js]   ↳ Subscribing to AppStore changes...');
+        Logger.info(FILENAME, '  ↳ Subscribing to AppStore changes...');
         appContext.appStore.subscribe((state) => {
-            console.log('[script.js] 🔄 AppStore state changed:', state);
+            Logger.info(FILENAME, '🔄 AppStore state changed:', state);
             // Any AppStore changes will trigger UI updates here
         });
 
         // Initialize ToolPanel component
         const toolPanelContainer = document.getElementById('tool-panel');
         if (toolPanelContainer) {
-            console.log('[script.js]   ↳ Initializing ToolPanel component...');
+            Logger.info(FILENAME, '  ↳ Initializing ToolPanel component...');
             toolPanel = new ToolPanel(toolPanelContainer);
             toolPanel.attachExistingGroups();
-            console.log('[script.js] ✅ ToolPanel component initialized');
+            Logger.info(FILENAME, '✅ ToolPanel component initialized');
         } else {
-            console.warn('[script.js] ⚠️  toolPanelContainer not found in DOM');
+            Logger.warn(FILENAME, '⚠️  toolPanelContainer not found in DOM');
         }
 
         // Initialize LayerPanel component
         const layersPanelContainer = document.getElementById('layers-list');
         if (layersPanelContainer) {
-            console.log('[script.js]   ↳ Initializing LayerPanel component...');
+            Logger.info(FILENAME, '  ↳ Initializing LayerPanel component...');
             layerPanel = new LayerPanel(
                 layersPanelContainer,
                 appContext.appStore as any,
@@ -103,28 +102,28 @@ async function setupRefactoredArchitecture() {
             if (appContext.contextMenu) {
                 layerPanel.setContextMenu(appContext.contextMenu);
             }
-            console.log('[script.js] ✅ LayerPanel component initialized');
+            Logger.info(FILENAME, '✅ LayerPanel component initialized');
         } else {
-            console.warn('[script.js] ⚠️  layersPanelContainer not found in DOM');
+            Logger.warn(FILENAME, '⚠️  layersPanelContainer not found in DOM');
         }
 
         // Initialize FileDropZone component
         const chartContainer = document.getElementById('map-container');
         const fileInput = document.getElementById('file-input') as HTMLInputElement | null;
         if (chartContainer) {
-            console.log('[script.js]   ↳ Initializing FileDropZone component...');
+            Logger.info(FILENAME, '  ↳ Initializing FileDropZone component...');
             fileDropZone = new FileDropZone(chartContainer, appContext.appService as any, appContext.eventBus as any, {
                 useExistingUI: true,
                 fileInputElement: fileInput ?? undefined
             });
-            console.log('[script.js] ✅ FileDropZone component initialized');
+            Logger.info(FILENAME, '✅ FileDropZone component initialized');
         } else {
-            console.warn('[script.js] ⚠️  chartContainer not found in DOM');
+            Logger.warn(FILENAME, '⚠️  chartContainer not found in DOM');
         }
 
         return appContext;
     } catch (error) {
-        console.error('[script.js] ❌ Failed to initialize refactored architecture:', error);
+        Logger.error(FILENAME, '❌ Failed to initialize:', error);
         // Continue with legacy code if initialization fails
         return null;
     }
@@ -148,7 +147,7 @@ let yZoomBase: LinearScale | null = null;
 
 // UI Component instances
 let mapViewer: any = null;
-let decorationDisplayMode: 'small' | 'large' | 'icon' = 'small';
+let decorationDisplayMode: DecorationDisplayMode = 'small';
 let layerPanel: any = null;
 let toolPanel: any = null;
 let fileDropZone: any = null;
@@ -173,198 +172,12 @@ function getMap() {
 }
 
 /**
- * Get all layers from AppStore
- * @returns {Layer[]} Array of layers
- */
-function getLayers() {
-    if (!appContext) return [];
-    const state = appContext.appStore.getState();
-    return state.layers || [];
-}
-
-/**
- * Get a specific layer by ID from AppStore
- * @param {number} layerId - The layer ID to find
- * @returns {Layer|undefined} The layer or undefined if not found
- */
-function getLayerById(layerId: number | string) {
-    const allLayers = getLayers();
-    return allLayers.find((l: { id: number | string }) => l.id === layerId);
-}
-
-/**
- * Get the active layer ID from AppStore
- * @returns {number|null} The active layer ID or null
- */
-function getActiveLayerId() {
-    if (!appContext) return null;
-    const state = appContext.appStore.getState();
-    return state.activeLayerId;
-}
-
-/**
- * Get the layout from AppStore
- * @returns {HomesteadLayout|null} The layout or null if not loaded
- */
-function getLayout() {
-    if (!appContext) return null;
-    const state = appContext.appStore.getState();
-    return state.layout;
-}
-
-/**
  * Check if a map is loaded
  * @returns {boolean} True if a map is loaded
  */
 function isMapLoaded() {
     const currentMap = getMap();
     return currentMap && currentMap.id !== 0;
-}
-
-// ============================================================================
-// PHASE 3: LAYER MANAGEMENT INTEGRATION  
-// ============================================================================
-
-/**
- * Create a new layer (refactored version)
- * Uses AppStore dispatch instead of direct state mutation
- */
-function createLayerRefactored(layerName?: string) {
-    console.log(`[script.js] ⚡ createLayerRefactored called with name: "${layerName ?? 'undefined'}"`);
-
-    if (!appContext || !architectureInitialized) {
-        console.warn('[script.js] ⚠️  Architecture not ready, using legacy layer creation');
-        return null;
-    }
-
-    const { appService, appStore, eventBus } = appContext;
-    const state = appStore.getState();
-
-    // Create new layer with unique ID
-    const newLayerId = Date.now(); // Simple unique ID generation
-    const layerNameToUse = layerName || `Layer ${state.layers.length + 1}`;
-
-    console.log(`[script.js]   ↳ Executing CreateLayerCommand through AppService...`);
-    // Execute command through AppService
-    const command = {
-        type: 'CreateLayerCommand',
-        payload: {
-            id: newLayerId,
-            name: layerNameToUse,
-            isVisible: true
-        }
-    };
-
-    const result = appService.execute(command);
-
-    console.log(`[script.js]   ↳ Executing SetActiveLayerCommand to set active layer...`);
-    // Set as active layer through command
-    const setActiveCommand = {
-        type: 'SetActiveLayerCommand',
-        payload: {
-            layerId: newLayerId
-        }
-    };
-    appService.execute(setActiveCommand);
-
-    console.log(`[script.js] ✅ Layer created: "${layerNameToUse}" (ID: ${newLayerId})`);
-    return result.layer || { id: newLayerId, name: layerNameToUse, isVisible: true, decorations: [] };
-}
-
-/**
- * Delete a layer (refactored version)
- */
-function deleteLayerRefactored(layerId: number | string) {
-    console.log(`[script.js] ⚡ deleteLayerRefactored called for layerId: ${layerId}`);
-
-    if (!appContext || !architectureInitialized) {
-        console.warn('[script.js] ⚠️  Architecture not ready, using legacy layer deletion');
-        return;
-    }
-
-    const { appService, appStore } = appContext;
-
-    console.log(`[script.js]   ↳ Executing DeleteLayerCommand through AppService...`);
-    // Execute command through AppService
-    const command = {
-        type: 'DeleteLayerCommand',
-        payload: {
-            layerId: layerId
-        }
-    };
-    appService.execute(command);
-
-    // Clear selection if this layer was selected
-    const state = appStore.getState();
-    if (state.activeLayerId === layerId) {
-        console.log(`[script.js]   ↳ Deleted layer was active, setting new active layer...`);
-        const remainingLayerId = state.layers.length > 0 ? state.layers[0].id : null;
-        const setActiveCommand = {
-            type: 'SetActiveLayerCommand',
-            payload: {
-                layerId: remainingLayerId
-            }
-        };
-        appService.execute(setActiveCommand);
-    }
-
-    console.log(`[script.js]   ↳ Layer deleted successfully`);
-    // No need to publish event manually - it's published by the handler
-
-    console.log(`[script.js] ✅ Layer deleted: ${layerId}`);
-}
-
-/**
- * Rename a layer (refactored version)
- */
-function renameLayerRefactored(layerId: number | string, newName: string) {
-    if (!appContext || !architectureInitialized) {
-        console.warn('Architecture not ready, using legacy layer rename');
-        return;
-    }
-
-    if (!newName || newName.trim().length === 0) {
-        console.warn('Layer name cannot be empty');
-        return;
-    }
-
-    const { appService } = appContext;
-
-    console.log(`[script.js]   ↳ Executing RenameLayerCommand through AppService...`);
-    // Execute command through AppService
-    const command = {
-        type: 'RenameLayerCommand',
-        payload: {
-            layerId: layerId,
-            newName: newName.trim()
-        }
-    };
-    appService.execute(command);
-
-    console.log(`✓ Layer renamed to: "${newName}"`);
-}
-
-/**
- * Set active layer (refactored version)
- */
-function setActiveLayerRefactored(layerId: number | string | null) {
-    if (!appContext || !architectureInitialized) {
-        return;
-    }
-
-    const { appService } = appContext;
-
-    console.log(`[script.js]   ↳ Executing SetActiveLayerCommand through AppService...`);
-    // Execute command through AppService
-    const command = {
-        type: 'SetActiveLayerCommand',
-        payload: {
-            layerId: layerId
-        }
-    };
-    appService.execute(command);
-
-    console.log(`✓ Active layer set to: ${layerId}`);
 }
 
 // ============================================================================
@@ -432,7 +245,7 @@ function resetZoomRefactored() {
             try {
                 zoomStore.reset();
             } catch (error) {
-                console.debug('ZoomStore reset skipped:', getErrorMessage(error));
+                Logger.debug(FILENAME, 'ZoomStore reset skipped:', getErrorMessage(error));
             }
         }
 
@@ -441,9 +254,9 @@ function resetZoomRefactored() {
             appContext.eventBus.publish('zoom:reset', {});
         }
 
-        console.log('✓ Zoom and pan reset');
+        Logger.info(FILENAME, '✓ Zoom and pan reset');
     } catch (error) {
-        console.error('Error resetting zoom:', error);
+        Logger.error(FILENAME, 'Error resetting zoom:', error);
     }
 }
 
@@ -461,7 +274,7 @@ function resetZoom() {
 
     // Check if boundary exists
     if (!currentMap || !currentMap.boundary) {
-        console.warn('resetZoom: Map has no boundary, skipping zoom reset');
+        Logger.warn(FILENAME, 'resetZoom: Map has no boundary, skipping zoom reset');
         return;
     }
 
@@ -541,7 +354,7 @@ function resetZoom() {
             zoomStore.initialize(xZoom as any, yZoom as any, xZoomBase as any, yZoomBase as any);
         } catch (error) {
             // ZoomStore may already be initialized, that's ok
-            console.debug('ZoomStore already initialized:', getErrorMessage(error));
+            Logger.debug(FILENAME, 'ZoomStore already initialized:', getErrorMessage(error));
         }
     }
 
@@ -574,7 +387,7 @@ async function addDecorationRefactored(
     scale = 1
 ) {
     if (!appContext || !architectureInitialized) {
-        console.warn('Architecture not ready, cannot add decoration');
+        Logger.warn(FILENAME, 'Architecture not ready, cannot add decoration');
         return null;
     }
 
@@ -602,10 +415,10 @@ async function addDecorationRefactored(
             position: decoration.position
         });
 
-        console.log(`✓ Decoration added: "${decoration.name}" (ID: ${decoration.id})`);
+        Logger.info(FILENAME, `✓ Decoration added: "${decoration.name}" (ID: ${decoration.id})`);
         return decoration;
     } catch (error) {
-        console.error('Error adding decoration:', error);
+        Logger.error(FILENAME, 'Error adding decoration:', error);
         return null;
     }
 }
@@ -617,7 +430,7 @@ async function addDecorationRefactored(
  */
 async function deleteDecorationRefactored(layerId: string | number, decorationId: string | number) {
     if (!appContext || !architectureInitialized) {
-        console.warn('Architecture not ready, cannot delete decoration');
+        Logger.warn(FILENAME, 'Architecture not ready, cannot delete decoration');
         return;
     }
 
@@ -643,9 +456,9 @@ async function deleteDecorationRefactored(layerId: string | number, decorationId
             decorationId
         });
 
-        console.log(`✓ Decoration deleted: ${decorationId}`);
+        Logger.info(FILENAME, `✓ Decoration deleted: ${decorationId}`);
     } catch (error) {
-        console.error('Error deleting decoration:', error);
+        Logger.error(FILENAME, 'Error deleting decoration:', error);
     }
 }
 
@@ -662,7 +475,7 @@ async function deleteDecorationRefactored(layerId: string | number, decorationId
  */
 function getBoundaryInfo(gw2Map: { boundary?: { getBounds: () => any; points?: Array<{ x: number; y: number }> } } | null) {
     if (!gw2Map || !gw2Map.boundary) {
-        console.warn('No boundary available');
+        Logger.warn(FILENAME, 'No boundary available');
         return null;
     }
 
@@ -679,7 +492,7 @@ function getBoundaryInfo(gw2Map: { boundary?: { getBounds: () => any; points?: A
             area: (bounds.maxX - bounds.minX) * (bounds.maxY - bounds.minY)
         };
     } catch (error) {
-        console.error('Error getting boundary info:', error);
+        Logger.error(FILENAME, 'Error getting boundary info:', error);
         return null;
     }
 }
@@ -698,7 +511,7 @@ function isPointInMapBoundary(gw2Map: { boundary?: { contains: (point: { x: numb
     try {
         return gw2Map.boundary.contains(point);
     } catch (error) {
-        console.error('Error checking boundary containment:', error);
+        Logger.error(FILENAME, 'Error checking boundary containment:', error);
         return false;
     }
 }
@@ -719,7 +532,7 @@ function isPointInMapBoundary(gw2Map: { boundary?: { contains: (point: { x: numb
  * @returns {Promise<Object>} The loaded layout data
  */
 async function completeLayoutLoadingWorkflow(xmlString: string, fileName?: string) {
-    console.log('[completeLayoutLoadingWorkflow] 🚀 Starting layout load workflow');
+    Logger.info(FILENAME, '[completeLayoutLoadingWorkflow] 🚀 Starting layout load workflow');
 
     try {
         // Step 1: Parse layout using LoadLayoutCommand
@@ -737,8 +550,8 @@ async function completeLayoutLoadingWorkflow(xmlString: string, fileName?: strin
         if (architectureInitialized && appContext && appContext.mapRepository) {
             // Use new architecture: mapRepository returns GW2Map entity directly
             gw2MapEntity = await appContext.mapRepository.loadById(layout.id);
-            console.log('[Debug] Loaded gw2MapEntity from repository:', gw2MapEntity);
-            console.log('[Debug] gw2MapEntity.boundary:', gw2MapEntity?.boundary);
+            Logger.info(FILENAME, '[Debug] Loaded gw2MapEntity from repository:', gw2MapEntity);
+            Logger.info(FILENAME, '[Debug] gw2MapEntity.boundary:', gw2MapEntity?.boundary);
 
             if (gw2MapEntity) {
                 const homesteadLayoutInstance = appContext.homesteadLayout;
@@ -756,8 +569,8 @@ async function completeLayoutLoadingWorkflow(xmlString: string, fileName?: strin
                     boundary: gw2MapEntity.boundary, // Keep MapBoundary instance
                     rect: gw2MapEntity.rect || { min: [0, 0], max: [1, 1] }
                 };
-                console.log('[Debug] Created newMap from gw2MapEntity:', newMap);
-                console.log('[Debug] newMap.boundary after copy:', newMap.boundary);
+                Logger.info(FILENAME, '[Debug] Created newMap from gw2MapEntity:', newMap);
+                Logger.info(FILENAME, '[Debug] newMap.boundary after copy:', newMap.boundary);
             } else {
                 throw new Error(`Failed to load map ${layout.id}`);
             }
@@ -807,14 +620,14 @@ async function completeLayoutLoadingWorkflow(xmlString: string, fileName?: strin
             homesteadLayout.addLayer(defaultLayer);
 
             // Update AppStore with layout and map - pass the HomesteadLayout instance
-            console.log('[Debug] About to dispatch LOAD_LAYOUT with map:', newMap);
-            console.log('[Debug] newMap.boundary:', newMap.boundary);
-            console.log('[Debug] newMap.boundary type:', typeof newMap.boundary);
-            console.log('[Debug] newMap.boundary.getBounds?', typeof newMap.boundary?.getBounds);
+            Logger.info(FILENAME, '[Debug] About to dispatch LOAD_LAYOUT with map:', newMap);
+            Logger.info(FILENAME, '[Debug] newMap.boundary:', newMap.boundary);
+            Logger.info(FILENAME, '[Debug] newMap.boundary type:', typeof newMap.boundary);
+            Logger.info(FILENAME, '[Debug] newMap.boundary.getBounds?', typeof newMap.boundary?.getBounds);
 
             appStore.dispatch('LOAD_LAYOUT', homesteadLayout);
 
-            console.log(`✓ Created default layer with ${layout.decorations.length} decorations`);
+            Logger.info(FILENAME, `✓ Created default layer with ${layout.decorations.length} decorations`);
         }
 
         // Step 6: Initialize map elements with the new map data
@@ -828,10 +641,10 @@ async function completeLayoutLoadingWorkflow(xmlString: string, fileName?: strin
         // Step 8: Reset zoom to fit the new map
         resetZoom();
 
-        console.log('[completeLayoutLoadingWorkflow] ✅ Layout load workflow complete');
+        Logger.info(FILENAME, '[completeLayoutLoadingWorkflow] ✅ Layout load workflow complete');
         return layout;
     } catch (error) {
-        console.error('[completeLayoutLoadingWorkflow] ❌ Error in workflow:', error);
+        Logger.error(FILENAME, '[completeLayoutLoadingWorkflow] ❌ Error in workflow:', error);
         throw error;
     }
 }
@@ -845,7 +658,7 @@ async function completeLayoutLoadingWorkflow(xmlString: string, fileName?: strin
  */
 async function loadLayoutWithRefactoredArchitecture(xmlString: string) {
     if (!appContext) {
-        console.warn('Refactored architecture not initialized, using legacy loading');
+        Logger.warn(FILENAME, 'Refactored architecture not initialized, using legacy loading');
         return loadLayoutFromXml(xmlString);
     }
 
@@ -894,7 +707,7 @@ async function loadLayoutWithRefactoredArchitecture(xmlString: string) {
                 };
             });
 
-        console.log('✓ Layout loaded with refactored architecture');
+        Logger.info(FILENAME, '✓ Layout loaded with refactored architecture');
 
         // Return layout info for map loading
         return {
@@ -903,7 +716,7 @@ async function loadLayoutWithRefactoredArchitecture(xmlString: string) {
             decorations
         };
     } catch (error) {
-        console.error('Error in refactored layout loading:', error);
+        Logger.error(FILENAME, 'Error in refactored layout loading:', error);
         // Fall back to legacy loading
         return loadLayoutFromXml(xmlString);
     }
@@ -1005,13 +818,13 @@ function handleDroppedFiles(files: FileList) {
                     // Use the complete workflow function
                     await completeLayoutLoadingWorkflow(xmlString, file.name);
                 } catch (error) {
-                    console.error('Error reading file:', error);
+                    Logger.error(FILENAME, 'Error reading file:', error);
                     alert('Error reading file: ' + getErrorMessage(error));
                 }
             };
             reader.readAsText(file);
         } else {
-            console.warn('Skipped non-XML file:', file.name);
+            Logger.warn(FILENAME, 'Skipped non-XML file:', file.name);
         }
     }
 }
@@ -1053,8 +866,8 @@ function initializeMapElements() {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
 
     const currentMap = getMap();
-    console.log('[initializeMapElements] currentMap:', currentMap);
-    console.log('[initializeMapElements] currentMap.boundary:', currentMap?.boundary);
+    Logger.info(FILENAME, '[initializeMapElements] currentMap:', currentMap);
+    Logger.info(FILENAME, '[initializeMapElements] currentMap.boundary:', currentMap?.boundary);
 
     if (currentMap && currentMap.boundary) {
         // Handle both MapBoundary instance and plain array
@@ -1094,7 +907,7 @@ function initializeMapElements() {
 
     // Fallback if still no bounds
     if (!isFinite(minX) || !isFinite(maxX) || !isFinite(minY) || !isFinite(maxY)) {
-        console.warn('Could not calculate map bounds, using default domain [0, 1000]');
+        Logger.warn(FILENAME, 'Could not calculate map bounds, using default domain [0, 1000]');
         minX = 0; maxX = 1000; minY = 0; maxY = 1000;
     }
 
@@ -1146,14 +959,14 @@ function initializeMapElements() {
     // Initialize ZoomStore if architecture is active
     if (architectureInitialized && appContext && zoomStore) {
         zoomStore.initialize(xZoom as any, yZoom as any, xZoomBase as any, yZoomBase as any);
-        console.log('✓ ZoomStore initialized with scales');
+        Logger.info(FILENAME, '✓ ZoomStore initialized with scales');
     }
 
     // Create MapViewer instance if architecture is initialized
     if (architectureInitialized && appContext) {
         mapViewer = new MapViewer(svgElement as SVGSVGElement, zoomStore as any, appContext.appStore as any, appContext.selectionStore as any, appContext.infrastructure?.getApiAdapter());
         mapViewer.setDecorationDisplayMode(decorationDisplayMode);
-        console.log('✓ MapViewer component initialized');
+        Logger.info(FILENAME, '✓ MapViewer component initialized');
 
         // Wire appService and shared contextMenu to MapViewer for DnD and context menu
         if (appContext.appService) {
@@ -1171,7 +984,7 @@ function initializeMapElements() {
         // Trigger initial render with current AppStore state
         const currentState = appContext.appStore.getState();
         if (currentState.map) {
-            console.log('✓ Rendering map with current state');
+            Logger.info(FILENAME, '✓ Rendering map with current state');
             mapViewer.render(currentState);
         }
     }
@@ -1283,22 +1096,22 @@ window.isPointInMapBoundary = isPointInMapBoundary;
 
 // Initialize button state on page load
 document.addEventListener('DOMContentLoaded', function () {
-    console.log('[script.js] 🌐 ========== DOM CONTENT LOADED ==========');
+    Logger.info(FILENAME, '🌐 ========== DOM CONTENT LOADED ==========');
 
-    console.log('[script.js]   ↳ Updating add-layer button state...');
+    Logger.info(FILENAME, '  ↳ Updating add-layer button state...');
     updateAddLayerButtonState();
 
     // Set up event listeners for buttons (Phase 7 Component Migration)
-    console.log('[script.js]   ↳ Setting up button event listeners...');
+    Logger.info(FILENAME, '  ↳ Setting up button event listeners...');
     const loadFileOverlayBtn = document.getElementById('load-file-overlay-btn');
     if (loadFileOverlayBtn) {
-        console.log('[script.js]     • Binding load-file-overlay-btn');
+        Logger.info(FILENAME, '    • Binding load-file-overlay-btn');
         loadFileOverlayBtn.addEventListener('click', openFileDialog);
     }
 
     const loadUrlOverlayBtn = document.getElementById('load-url-overlay-btn');
     if (loadUrlOverlayBtn) {
-        console.log('[script.js]     • Binding load-url-overlay-btn');
+        Logger.info(FILENAME, '    • Binding load-url-overlay-btn');
         loadUrlOverlayBtn.addEventListener('click', () => {
             const ribbonUrlBtn = document.querySelector('[data-action="ribbon-load-url"]') as HTMLButtonElement | null;
             ribbonUrlBtn?.click();
@@ -1307,16 +1120,16 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const resetZoomBtn = document.getElementById('reset-zoom-btn');
     if (resetZoomBtn) {
-        console.log('[script.js]     • Binding reset-zoom-btn');
+        Logger.info(FILENAME, '    • Binding reset-zoom-btn');
         resetZoomBtn.addEventListener('click', resetZoomRefactored);
     }
 
     // Initialize refactored architecture
-    console.log('[script.js]   ↳ Initializing refactored architecture...');
-    setupRefactoredArchitecture().then((context) => {
+    Logger.info(FILENAME, '  ↳ Initializing refactored architecture...');
+    setupArchitecture().then((context) => {
         appContext = context;
         architectureInitialized = true;
-        console.log('[script.js] ✅ Architecture initialization complete, architectureInitialized =', architectureInitialized);
+        Logger.info(FILENAME, '✅ Architecture initialization complete, architectureInitialized =', architectureInitialized);
         // Signal to Playwright (and other test harnesses) that the app is fully ready.
         document.body.setAttribute('data-app-ready', 'true');
 
@@ -1326,7 +1139,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const isAbsolute = /^https?:\/\//i.test(layoutUrl);
             const isRelative = layoutUrl.startsWith('/');
             if (isAbsolute || isRelative) {
-                console.log('[script.js]   ↳ Loading layout from URL parameter:', layoutUrl);
+                Logger.info(FILENAME, '  ↳ Loading layout from URL parameter:', layoutUrl);
                 const fileName = layoutUrl.split('/').pop()?.split('?')[0] || 'layout.xml';
                 fetch(layoutUrl)
                     .then(res => {
@@ -1334,9 +1147,9 @@ document.addEventListener('DOMContentLoaded', function () {
                         return res.text();
                     })
                     .then(xmlContent => completeLayoutLoadingWorkflow(xmlContent, fileName))
-                    .catch(err => console.error('[script.js] ❌ Failed to load layout from URL parameter:', err));
+                    .catch(err => Logger.error(FILENAME, '❌ Failed to load layout from URL parameter:', err));
             } else {
-                console.warn('[script.js] ⚠️  Ignoring invalid ?layout= URL:', layoutUrl);
+                Logger.warn(FILENAME, '⚠️  Ignoring invalid ?layout= URL:', layoutUrl);
             }
         }
 
@@ -1619,7 +1432,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 extendPatternPreviousTransform = null;
                 appContext.eventBus.publish('extend:pattern-completed');
             } catch (error) {
-                console.error('[ExtendDecorationPattern] Failed to create pattern copies:', error);
+                Logger.error(FILENAME, '[ExtendDecorationPattern] Failed to create pattern copies:', error);
                 appContext.eventBus.publish('extend:pattern-cancel-requested');
                 alert(`Could not extend decoration pattern: ${error instanceof Error ? error.message : String(error)}`);
             }
@@ -1723,7 +1536,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 globalZoomHandler?.setInteractionsEnabled(true);
                 appContext.eventBus.publish('fill:pattern-completed');
             } catch (error) {
-                console.error('[FillDecorationPattern] Failed to create pattern copies:', error);
+                Logger.error(FILENAME, '[FillDecorationPattern] Failed to create pattern copies:', error);
                 appContext.eventBus.publish('fill:pattern-cancel-requested');
                 alert(`Could not fill decoration pattern: ${error instanceof Error ? error.message : String(error)}`);
             }
@@ -1767,7 +1580,7 @@ document.addEventListener('DOMContentLoaded', function () {
             });
         });
     }).catch((error) => {
-        console.error('[script.js] ❌ Architecture initialization failed:', error);
+        Logger.error(FILENAME, '❌ Architecture initialization failed:', error);
     });
 
     // T118: Re-fit map on window resize using container dimensions

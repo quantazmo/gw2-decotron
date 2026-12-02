@@ -7,46 +7,48 @@
  * in ES modules. They are instantiated server-side or deferred until needed.
  */
 
-import { AppStore, appStore } from '../ui/stores/AppStore.js';
-import { ZoomStore, zoomStore } from '../ui/stores/ZoomStore.js';
-import { SelectionStore } from '../ui/stores/SelectionStore.js';
-import { EventBus, eventBus } from '../ui/EventBus.js';
-import { InfrastructureFactory } from '../infrastructure/InfrastructureFactory.js';
-import { HomesteadLayout } from '../domain/HomesteadLayout.js';
-import { AppService } from '../application/AppService.js';
-import { DockPanelLayoutStore } from '../ui/stores/DockPanelLayoutStore.js';
-import { PanelLayoutRepository } from '../infrastructure/repositories/PanelLayoutRepository.js';
-import { SettingsRepository } from '../infrastructure/repositories/SettingsRepository.js';
-import { DockManager } from '../ui/components/DockManager.js';
-import { ResizeDockHandler } from '../application/handlers/ResizeDockHandler.js';
-import { ResetLayoutHandler } from '../application/handlers/ResetLayoutHandler.js';
-import { UndoRedoManager } from '../application/UndoRedoManager.js';
-import { SwitchMapHandler } from '../application/handlers/SwitchMapHandler.js';
-import { ToggleLayerVisibilityHandler } from '../application/handlers/ToggleLayerVisibilityHandler.js';
-import { DeleteLayerHandler } from '../application/handlers/DeleteLayerHandler.js';
-import { CreateLayerHandler } from '../application/handlers/CreateLayerHandler.js';
-import { UpdateDecorationHandler } from '../application/handlers/UpdateDecorationHandler.js';
-import { UpdateDecorationsHandler } from '../application/handlers/UpdateDecorationsHandler.js';
-import { MoveDecorationsHandler } from '../application/handlers/MoveDecorationsHandler.js';
-import { CopyDecorationsHandler } from '../application/handlers/CopyDecorationsHandler.js';
-import { MergeLayerHandler } from '../application/handlers/MergeLayerHandler.js';
-import { DeleteDecorationsHandler } from '../application/handlers/DeleteDecorationsHandler.js';
-import { ExportLayersHandler } from '../application/handlers/ExportLayersHandler.js';
-import { ExportDialog } from '../ui/components/ExportDialog.js';
-import { CraftMissingDecorationsDialog } from '../ui/components/CraftMissingDecorationsDialog.js';
-import { ConfirmDialog } from '../ui/components/ConfirmDialog.js';
-import { ContextMenu } from '../ui/components/ContextMenu.js';
-import { DecorationInfoDialog } from '../ui/components/DecorationInfoDialog.js';
-import { DecorationListPanel } from '../ui/components/DecorationListPanel.js';
-import { SettingsDialog } from '../ui/components/SettingsDialog.js';
-import { ThemeManager } from '../ui/ThemeManager.js';
-import { ToolModeStore } from '../ui/stores/ToolModeStore.js';
-import { Layer } from '../domain/Layer.js';
-import { Decoration } from '../domain/Decoration.js';
-import { WorldCoordinate } from '../domain/WorldCoordinate.js';
-import { AccountDecorationInventory } from '../domain/AccountDecorationInventory.js';
-import { MapType } from '../domain/MapType.js';
-import type { UndoRecord } from '../application/UndoRecord.js';
+import { AppStore, appStore } from '../ui/stores/AppStore';
+import { ZoomStore, zoomStore } from '../ui/stores/ZoomStore';
+import { SelectionStore } from '../ui/stores/SelectionStore';
+import { EventBus, eventBus } from '../ui/EventBus';
+import { InfrastructureFactory } from '../infrastructure/InfrastructureFactory';
+import { HomesteadLayout } from '../domain/HomesteadLayout';
+import { AppService } from '../application/AppService';
+import { DockPanelLayoutStore } from '../ui/stores/DockPanelLayoutStore';
+import { DockManager } from '../ui/components/DockManager';
+import { ResizeDockHandler } from '../application/handlers/ResizeDockHandler';
+import { ResetLayoutHandler } from '../application/handlers/ResetLayoutHandler';
+import { UndoRedoManager } from '../application/UndoRedoManager';
+import { SwitchMapHandler } from '../application/handlers/SwitchMapHandler';
+import { ToggleLayerVisibilityHandler } from '../application/handlers/ToggleLayerVisibilityHandler';
+import { DeleteLayerHandler } from '../application/handlers/DeleteLayerHandler';
+import { CreateLayerHandler } from '../application/handlers/CreateLayerHandler';
+import { UpdateDecorationHandler } from '../application/handlers/UpdateDecorationHandler';
+import { UpdateDecorationsHandler } from '../application/handlers/UpdateDecorationsHandler';
+import { MoveDecorationsHandler } from '../application/handlers/MoveDecorationsHandler';
+import { CopyDecorationsHandler } from '../application/handlers/CopyDecorationsHandler';
+import { MergeLayerHandler } from '../application/handlers/MergeLayerHandler';
+import { DeleteDecorationsHandler } from '../application/handlers/DeleteDecorationsHandler';
+import { ExportLayersHandler } from '../application/handlers/ExportLayersHandler';
+import { ExportDialog } from '../ui/components/ExportDialog';
+import { CraftMissingDecorationsDialog } from '../ui/components/CraftMissingDecorationsDialog';
+import { ConfirmDialog } from '../ui/components/ConfirmDialog';
+import { ContextMenu } from '../ui/components/ContextMenu';
+import { DecorationInfoDialog } from '../ui/components/DecorationInfoDialog';
+import { DecorationListPanel } from '../ui/components/DecorationListPanel';
+import { SettingsDialog } from '../ui/components/SettingsDialog';
+import { ThemeManager } from '../ui/ThemeManager';
+import { ToolModeStore } from '../ui/stores/ToolModeStore';
+import { Layer } from '../domain/Layer';
+import { Decoration } from '../domain/Decoration';
+import { WorldCoordinate } from '../domain/WorldCoordinate';
+import { AccountDecorationInventory } from '../domain/AccountDecorationInventory';
+import { MapType } from '../domain/MapType';
+import type { UndoRecord } from '../application/UndoRecord';
+import { LocalStorageRepository } from '../infrastructure/repositories/LocalStorageRepository';
+import { UserSettings } from '../domain/storage/UserSettings';
+import { Logger } from '../application/Logger';
+import { UILayout } from '../domain/storage/UILayout';
 
 declare global {
     interface Window {
@@ -68,14 +70,13 @@ interface ApplicationContext {
     homesteadLayout: HomesteadLayout;
     xmlAdapter: ReturnType<InfrastructureFactory['getLayoutAdapter']>;
     layoutStore?: DockPanelLayoutStore;
-    panelLayoutRepository?: PanelLayoutRepository;
     undoRedoManager?: UndoRedoManager;
     undoExecutors?: Record<string, UndoExecutor>;
     contextMenu?: ContextMenu;
     _keydownHandler?: (event: KeyboardEvent) => void;
     exportDialog?: ExportDialog;
     craftMissingDecorationsDialog?: CraftMissingDecorationsDialog;
-    settingsRepository?: SettingsRepository;
+    storageRepository?: LocalStorageRepository;
     settingsDialog?: SettingsDialog;
     themeManager?: ThemeManager;
     accountDecorationInventory?: AccountDecorationInventory | null;
@@ -96,48 +97,42 @@ interface DecorationUndoDTO {
     scale: number;
 }
 
+const FILENAME = 'ApplicationInitializer';
+
 /**
  * Initialize the entire application with refactored architecture
  * Async function that initializes AppService and all stores
  */
 export async function initializeApplication(): Promise<ApplicationContext> {
-    console.log('[ApplicationInitializer] 🚀 Starting application initialization...');
+    Logger.info(FILENAME, '🚀 Starting application initialization...');
 
-    // Create infrastructure factory
-    console.log('[ApplicationInitializer]   ↳ Creating InfrastructureFactory...');
+    Logger.info(FILENAME, '  ↳ Creating InfrastructureFactory...');
     const infrastructure = new InfrastructureFactory();
 
-    // Get infrastructure components
-    console.log('[ApplicationInitializer]   ↳ Initializing infrastructure adapters and repositories...');
+    Logger.info(FILENAME, '  ↳ Initializing infrastructure adapters and repositories...');
     const xmlAdapter = infrastructure.getLayoutAdapter();
     const mapRepository = infrastructure.getMapRepository();
 
-    // Create HomesteadLayout instance (now that it's an ES module)
-    console.log('[ApplicationInitializer]   ↳ Creating HomesteadLayout...');
+    Logger.info(FILENAME, '  ↳ Creating HomesteadLayout...');
     const homesteadLayout = new HomesteadLayout('default', 'New Layout');
 
-    // Get or use existing stores (these are singletons)
-    console.log('[ApplicationInitializer]   ↳ Getting singleton stores...');
-    const appStoreInstance = appStore; // Use singleton from AppStore.js
-    const zoomStoreInstance = zoomStore; // Use singleton from ZoomStore.js
+    Logger.info(FILENAME, '  ↳ Getting singleton stores...');
+    const appStoreInstance = appStore; // Use singleton from AppStore
+    const zoomStoreInstance = zoomStore; // Use singleton from ZoomStore
     const selectionStore = new SelectionStore();
 
-    // Create AppService instance
-    console.log('[ApplicationInitializer]   ↳ Creating AppService...');
+    Logger.info(FILENAME, '  ↳ Creating AppService...');
     const appService = await AppService.createAsync(homesteadLayout, xmlAdapter);
 
-    // Set the AppStore on AppService so it can dispatch actions
-    console.log('[ApplicationInitializer]   ↳ Setting AppStore on AppService...');
+    Logger.info(FILENAME, '  ↳ Setting AppStore on AppService...');
     appService.setAppStore(appStoreInstance);
 
-    // Re-register ToggleLayerVisibilityHandler with selectionStore for auto-deselect on hide
-    console.log('[ApplicationInitializer]   ↳ Re-registering ToggleLayerVisibilityHandler with SelectionStore...');
+    Logger.info(FILENAME, '  ↳ Re-registering ToggleLayerVisibilityHandler with SelectionStore...');
     appService.registerCommandHandler('ToggleLayerVisibilityCommand', new ToggleLayerVisibilityHandler(homesteadLayout, selectionStore));
 
-    // Create application context
     const context: ApplicationContext = {
-        appService, // Now properly initialized
-        infrastructure, // Infrastructure factory for accessing repositories
+        appService,
+        infrastructure,
         mapRepository,
         appStore: appStoreInstance,
         zoomStore: zoomStoreInstance,
@@ -148,72 +143,59 @@ export async function initializeApplication(): Promise<ApplicationContext> {
         xmlAdapter
     };
 
-    // Create LayoutRepository (localStorage persistence for layout)
-    console.log('[ApplicationInitializer]   ↳ Creating LayoutRepository...');
-    const panelLayoutRepository = new PanelLayoutRepository();
 
-    // Create LayoutStore with auto-persist wired in
-    console.log('[ApplicationInitializer]   ↳ Creating LayoutStore...');
-    const layoutStore = new DockPanelLayoutStore(eventBus, panelLayoutRepository);
+    Logger.info(FILENAME, '  ↳ Creating LocalStorageRepository...');
+    const storageRepository = new LocalStorageRepository();
 
-    // Restore persisted layout (falls back to default on missing / invalid data)
-    console.log('[ApplicationInitializer]   ↳ Restoring saved layout from localStorage...');
-    const savedLayout = panelLayoutRepository.load();
+    Logger.info(FILENAME, '  ↳ Creating LayoutStore...');
+    const layoutStore = new DockPanelLayoutStore(eventBus, storageRepository);
+
+    Logger.info(FILENAME, '  ↳ Restoring saved layout from localStorage...');
+    const savedLayout = storageRepository.load(UILayout);
     layoutStore.setState(savedLayout);
     eventBus.publish('layout:restored', savedLayout);
 
     context.layoutStore = layoutStore;
-    context.panelLayoutRepository = panelLayoutRepository;
 
-    // Register layout-related command handlers (depend on layoutStore)
-    console.log('[ApplicationInitializer]   ↳ Registering layout command handlers...');
+    Logger.info(FILENAME, '  ↳ Registering layout command handlers...');
     appService.registerCommandHandler('ResizeDockCommand', new ResizeDockHandler(layoutStore));
-    appService.registerCommandHandler('ResetLayoutCommand', new ResetLayoutHandler(layoutStore, panelLayoutRepository));
+    appService.registerCommandHandler('ResetLayoutCommand', new ResetLayoutHandler(layoutStore, storageRepository));
 
-    // Create UndoRedoManager and register SwitchMapHandler
-    console.log('[ApplicationInitializer]   ↳ Creating UndoRedoManager...');
+    Logger.info(FILENAME, '  ↳ Creating UndoRedoManager...');
     const undoRedoManager = new UndoRedoManager();
     context.undoRedoManager = undoRedoManager;
 
-    console.log('[ApplicationInitializer]   ↳ Registering SwitchMapHandler...');
+    Logger.info(FILENAME, '  ↳ Registering SwitchMapHandler...');
     appService.registerCommandHandler('SwitchMapCommand', new SwitchMapHandler(homesteadLayout, xmlAdapter, undoRedoManager));
 
-    // Re-register DeleteLayerHandler with selectionStore and undoRedoManager for deselect + undo
-    console.log('[ApplicationInitializer]   ↳ Re-registering DeleteLayerHandler with SelectionStore + UndoRedoManager...');
+    Logger.info(FILENAME, '  ↳ Re-registering DeleteLayerHandler with SelectionStore + UndoRedoManager...');
     appService.registerCommandHandler('DeleteLayerCommand', new DeleteLayerHandler(homesteadLayout, selectionStore, undoRedoManager));
 
-    // Re-register CreateLayerHandler with undoRedoManager for undo support
-    console.log('[ApplicationInitializer]   ↳ Re-registering CreateLayerHandler with UndoRedoManager...');
+    Logger.info(FILENAME, '  ↳ Re-registering CreateLayerHandler with UndoRedoManager...');
     appService.registerCommandHandler('CreateLayerCommand', new CreateLayerHandler(homesteadLayout, undoRedoManager));
 
-    // Register MoveDecorationsHandler with undoRedoManager
-    console.log('[ApplicationInitializer]   ↳ Registering MoveDecorationsHandler...');
+    Logger.info(FILENAME, '  ↳ Registering MoveDecorationsHandler...');
     appService.registerCommandHandler('MoveDecorationsCommand', new MoveDecorationsHandler(homesteadLayout, undoRedoManager));
 
-    // Re-register UpdateDecorationHandler with undoRedoManager
-    console.log('[ApplicationInitializer]   ↳ Registering UpdateDecorationHandler with UndoRedoManager...');
+    Logger.info(FILENAME, '  ↳ Registering UpdateDecorationHandler with UndoRedoManager...');
     appService.registerCommandHandler('UpdateDecorationCommand', new UpdateDecorationHandler(homesteadLayout, undoRedoManager));
     appService.registerCommandHandler('UpdateDecorationsCommand', new UpdateDecorationsHandler(homesteadLayout, undoRedoManager));
 
-    // Register CopyDecorationsHandler with undo support
     appService.registerCommandHandler('CopyDecorationsCommand', new CopyDecorationsHandler(homesteadLayout, undoRedoManager));
 
-    // Register MergeLayerHandler with selectionStore and undoRedoManager
-    console.log('[ApplicationInitializer]   ↳ Registering MergeLayerHandler...');
+    Logger.info(FILENAME, '  ↳ Registering MergeLayerHandler...');
     appService.registerCommandHandler('MergeLayerCommand', new MergeLayerHandler(homesteadLayout, selectionStore, undoRedoManager));
 
-    // Register DeleteDecorationsHandler with selectionStore and undoRedoManager
-    console.log('[ApplicationInitializer]   ↳ Registering DeleteDecorationsHandler...');
+    Logger.info(FILENAME, '  ↳ Registering DeleteDecorationsHandler...');
     appService.registerCommandHandler('DeleteDecorationsCommand', new DeleteDecorationsHandler(homesteadLayout, selectionStore, undoRedoManager));
 
-    // Register ExportLayersHandler with appStore (needs appStore for state access)
-    console.log('[ApplicationInitializer]   ↳ Registering ExportLayersHandler...');
+    Logger.info(FILENAME, '  ↳ Registering ExportLayersHandler...');
     appService.registerCommandHandler('ExportLayersCommand', new ExportLayersHandler(appStoreInstance));
 
     // Wire undo/redo execution for DELETE_LAYER records
     // When undo returns a DELETE_LAYER record, re-add the deleted layer with its decorations.
     // When redo returns a DELETE_LAYER record, re-delete the layer.
-    console.log('[ApplicationInitializer]   ↳ Registering undo executors...');
+    Logger.info(FILENAME, '  ↳ Registering undo executors...');
     const undoExecutors: Record<string, UndoExecutor> = {
         DeleteLayerCommand: {
             undo(record) {
@@ -418,7 +400,7 @@ export async function initializeApplication(): Promise<ApplicationContext> {
     // Wire undo/redo execution via EventBus
     // When 'undo:requested' is published, pop from undo stack and execute reverse
     // When 'redo:requested' is published, pop from redo stack and execute forward
-    console.log('[ApplicationInitializer]   ↳ Wiring undo/redo execution via EventBus...');
+    Logger.info(FILENAME, '  ↳ Wiring undo/redo execution via EventBus...');
     eventBus.subscribe('undo:requested', () => {
         const record = undoRedoManager.undo();
         if (record && undoExecutors[record.commandType]) {
@@ -433,7 +415,7 @@ export async function initializeApplication(): Promise<ApplicationContext> {
     });
 
     // Centralized keyboard shortcut handler (T056)
-    console.log('[ApplicationInitializer]   ↳ Setting up centralized keyboard shortcuts...');
+    Logger.info(FILENAME, '  ↳ Setting up centralized keyboard shortcuts...');
     const keydownHandler = (e: KeyboardEvent) => {
         // Skip when focus is in input, textarea, or contenteditable
         const target = e.target;
@@ -499,8 +481,7 @@ export async function initializeApplication(): Promise<ApplicationContext> {
     document.addEventListener('keydown', keydownHandler);
     context._keydownHandler = keydownHandler;
 
-    // Create ExportDialog and wire ribbon:export-requested event
-    console.log('[ApplicationInitializer]   ↳ Creating ExportDialog...');
+    Logger.info(FILENAME, '  ↳ Creating ExportDialog...');
     const exportDialog = new ExportDialog();
     context.exportDialog = exportDialog;
     eventBus.subscribe('ribbon:export-requested', async () => {
@@ -514,13 +495,12 @@ export async function initializeApplication(): Promise<ApplicationContext> {
                 payload: { selectedLayerIds }
             });
         } catch (err) {
-            console.error('[ApplicationInitializer] ❌ Export failed:', err);
+            Logger.error(FILENAME, '❌ Export failed:', err);
             eventBus.publish('ERROR', { message: 'Failed to export layers' });
         }
     });
 
-    // Create CraftMissingDecorationsDialog and wire ribbon:report-requested event
-    console.log('[ApplicationInitializer]   ↳ Creating CraftMissingDecorationsDialog...');
+    Logger.info(FILENAME, '  ↳ Creating CraftMissingDecorationsDialog...');
     const craftMissingDecorationsDialog = new CraftMissingDecorationsDialog();
     context.craftMissingDecorationsDialog = craftMissingDecorationsDialog;
     eventBus.subscribe<{ layout: HomesteadLayout | null }>('ribbon:report-requested', async ({ layout }) => {
@@ -530,19 +510,19 @@ export async function initializeApplication(): Promise<ApplicationContext> {
         await craftMissingDecorationsDialog.show(mapName, layers, context.accountDecorationInventory ?? null);
     });
 
-    // Create SettingsRepository and SettingsDialog, wire ribbon:settings-requested event
-    console.log('[ApplicationInitializer]   ↳ Creating SettingsRepository and SettingsDialog...');
-    const settingsRepository = new SettingsRepository();
+    Logger.info(FILENAME, '  ↳ Creating SettingsDialog...');
     const settingsDialog = new SettingsDialog(() => {
         appService.execute({ type: 'ResetLayoutCommand', payload: {} });
     });
     const themeManager = new ThemeManager();
-    context.settingsRepository = settingsRepository;
+    context.storageRepository = storageRepository;
     context.settingsDialog = settingsDialog;
     context.themeManager = themeManager;
 
+    const userSettings = storageRepository.load(UserSettings);
+
     // Apply saved theme immediately on startup
-    themeManager.apply(settingsRepository.load().theme ?? 'system');
+    themeManager.apply(userSettings.theme);
 
     let inventoryRequestId = 0;
     const refreshAccountDecorationInventory = async (apiKey: string): Promise<void> => {
@@ -563,11 +543,11 @@ export async function initializeApplication(): Promise<ApplicationContext> {
             if (requestId !== inventoryRequestId) return;
             if (Array.isArray(entries)) {
                 context.accountDecorationInventory = new AccountDecorationInventory(entries);
-                console.log(`[ApplicationInitializer]   ↳ Account inventory loaded: ${context.accountDecorationInventory.size} decoration type(s)`);
+                Logger.info(FILENAME, `  ↳ Account inventory loaded: ${context.accountDecorationInventory.size} decoration type(s)`);
             }
         } catch (err) {
             if (requestId !== inventoryRequestId) return;
-            console.warn('[ApplicationInitializer] ⚠️  Failed to load account decoration inventory:', err instanceof Error ? err.message : String(err));
+            Logger.warn(FILENAME, '⚠️  Failed to load account decoration inventory:', err instanceof Error ? err.message : String(err));
         }
         context.decorationListPanel?.setAccountInventory(context.accountDecorationInventory ?? null);
     };
@@ -576,18 +556,18 @@ export async function initializeApplication(): Promise<ApplicationContext> {
     appStoreInstance.subscribe((state) => {
         if (state.mapType === inventoryMapType) return;
         inventoryMapType = state.mapType;
-        void refreshAccountDecorationInventory(settingsRepository.load().apiKey);
+        const userSettings = storageRepository.load(UserSettings);
+        void refreshAccountDecorationInventory(userSettings.apiKey);
     });
 
-    // Load account decoration inventory on startup if an API key is set
-    console.log('[ApplicationInitializer]   ↳ Loading account decoration inventory...');
-    await refreshAccountDecorationInventory(settingsRepository.load().apiKey);
+    Logger.info(FILENAME, '  ↳ Loading account decoration inventory...');
+    await refreshAccountDecorationInventory(userSettings.apiKey);
 
     eventBus.subscribe('ribbon:settings-requested', async () => {
-        const current = settingsRepository.load();
+        const current = storageRepository.load(UserSettings);
         const updated = await settingsDialog.show(current);
         if (updated !== null) {
-            settingsRepository.save(updated);
+            storageRepository.save(UserSettings, updated);
             themeManager.apply(updated.theme ?? 'system');
             if (updated.apiKey !== current.apiKey) {
                 void refreshAccountDecorationInventory(updated.apiKey);
@@ -595,8 +575,7 @@ export async function initializeApplication(): Promise<ApplicationContext> {
         }
     });
 
-    // Create ConfirmDialog for map-switch confirmation
-    console.log('[ApplicationInitializer]   ↳ Creating ConfirmDialog...'); const confirmDialog = new ConfirmDialog('mapSwitch');
+    Logger.info(FILENAME, '  ↳ Creating ConfirmDialog...'); const confirmDialog = new ConfirmDialog('mapSwitch');
     context.confirmDialog = confirmDialog;
 
     // Wire confirm:mapSwitch event from FileDropZone to ConfirmDialog
@@ -646,14 +625,14 @@ export async function initializeApplication(): Promise<ApplicationContext> {
     });
 
     // Create ToolModeStore for tool mode switching (T097)
-    console.log('[ApplicationInitializer]   ↳ Creating ToolModeStore...');
+    Logger.info(FILENAME, '  ↳ Creating ToolModeStore...');
     const toolModeStore = new ToolModeStore();
     context.toolModeStore = toolModeStore;
 
     // Mount DockManager to the root container
     const dockManagerRoot = document.getElementById('dock-manager-root');
     if (dockManagerRoot) {
-        console.log('[ApplicationInitializer]   ↳ Creating and mounting DockManager...');
+        Logger.info(FILENAME, '  ↳ Creating and mounting DockManager...');
         const panelContentMap: Record<string, HTMLElement> = {};
         const mapContent = document.getElementById('map-container');
         const layersContent = document.getElementById('panel-content-layers');
@@ -665,23 +644,23 @@ export async function initializeApplication(): Promise<ApplicationContext> {
         dockManager.mount();
         context.dockManager = dockManager;
     } else {
-        console.warn('[ApplicationInitializer] ⚠️  #dock-manager-root not found — DockManager not mounted');
+        Logger.warn(FILENAME, '⚠️  #dock-manager-root not found — DockManager not mounted');
     }
 
     // Initialize DecorationListPanel in the decoration-list panel container
     const decorationListContainer = document.getElementById('panel-content-decoration-list');
     if (decorationListContainer) {
-        console.log('[ApplicationInitializer]   ↳ Creating DecorationListPanel...');
-        const decorationListPanel = new DecorationListPanel(decorationListContainer, appStoreInstance, selectionStore, eventBus, appService, context.accountDecorationInventory ?? null, infrastructure.getApiAdapter(), () => settingsRepository.load().angleUnit);
+        Logger.info(FILENAME, '  ↳ Creating DecorationListPanel...');
+        const decorationListPanel = new DecorationListPanel(decorationListContainer, appStoreInstance, selectionStore, eventBus, appService, context.accountDecorationInventory ?? null, infrastructure.getApiAdapter(), () => userSettings.angleUnit);
         context.decorationListPanel = decorationListPanel;
     }
 
     // Set up event flow: Stores -> Event Bus
-    console.log('[ApplicationInitializer]   ↳ Setting up event bindings...');
+    Logger.info(FILENAME, '  ↳ Setting up event bindings...');
     setupEventBindings(context);
 
     // Set up domain event -> AppStore bindings
-    console.log('[ApplicationInitializer]   ↳ Setting up AppService event bindings...');
+    Logger.info(FILENAME, '  ↳ Setting up AppService event bindings...');
     setupAppServiceEventBindings(context);
 
     // Wire screen-reader announcements for selection changes
@@ -699,7 +678,7 @@ export async function initializeApplication(): Promise<ApplicationContext> {
         });
     }
 
-    console.log('[ApplicationInitializer] ✅ Application initialization complete!');
+    Logger.info(FILENAME, '✅ Application initialization complete!');
     return context;
 }
 
@@ -723,41 +702,41 @@ export function deferredInitialize(context: ApplicationContext, appServiceInstan
  * @private
  */
 function setupEventBindings(context: ApplicationContext): void {
-    console.log('[ApplicationInitializer] ⚡ Setting up event bindings...');
+    Logger.info(FILENAME, '⚡ Setting up event bindings...');
     const { appStore, zoomStore, selectionStore, eventBus } = context;
 
     // Subscribe to AppStore changes
-    console.log('[ApplicationInitializer]   ↳ Binding AppStore to EventBus (appstate:changed)...');
+    Logger.info(FILENAME, '  ↳ Binding AppStore to EventBus (appstate:changed)...');
     appStore.subscribe((state) => {
-        console.log('[ApplicationInitializer] 🔄 AppStore state changed, publishing to EventBus');
+        Logger.info(FILENAME, '🔄 AppStore state changed, publishing to EventBus');
         eventBus.publish('appstate:changed', state);
     });
 
     // Subscribe to ZoomStore changes using getEmitter()
-    console.log('[ApplicationInitializer]   ↳ Binding ZoomStore to EventBus (zoom:changed, pan:changed)...');
+    Logger.info(FILENAME, '  ↳ Binding ZoomStore to EventBus (zoom:changed, pan:changed)...');
     const zoomEmitter = zoomStore.getEmitter();
     if (zoomEmitter) {
         zoomEmitter.on('change', (zoomState: Record<string, unknown>) => {
-            console.log('[ApplicationInitializer] 🔄 ZoomStore state changed, publishing to EventBus');
+            Logger.info(FILENAME, '🔄 ZoomStore state changed, publishing to EventBus');
             eventBus.publish('zoom:changed', zoomState);
             eventBus.publish('pan:changed', zoomState);
         });
     } else {
-        console.warn('[ApplicationInitializer] ⚠️  ZoomStore emitter not available');
+        Logger.warn(FILENAME, '⚠️  ZoomStore emitter not available');
     }
 
     // Subscribe to SelectionStore changes
-    console.log('[ApplicationInitializer]   ↳ Binding SelectionStore to EventBus (selection:changed)...');
+    Logger.info(FILENAME, '  ↳ Binding SelectionStore to EventBus (selection:changed)...');
     if (selectionStore && selectionStore.on && typeof selectionStore.on === 'function') {
         selectionStore.on('change', (selection: Record<string, unknown>) => {
-            console.log('[ApplicationInitializer] 🔄 SelectionStore state changed, publishing to EventBus');
+            Logger.info(FILENAME, '🔄 SelectionStore state changed, publishing to EventBus');
             eventBus.publish('selection:changed', selection);
         });
     } else {
-        console.warn('[ApplicationInitializer] ⚠️  SelectionStore.on() not available');
+        Logger.warn(FILENAME, '⚠️  SelectionStore.on() not available');
     }
 
-    console.log('[ApplicationInitializer] ✅ Event bindings setup complete');
+    Logger.info(FILENAME, '✅ Event bindings setup complete');
 }
 
 /**
@@ -767,38 +746,34 @@ function setupEventBindings(context: ApplicationContext): void {
  * @private
  */
 function setupAppServiceEventBindings(context: ApplicationContext): void {
-    console.log('[ApplicationInitializer] ⚡ Setting up AppService event bindings...');
+    Logger.info(FILENAME, '⚡ Setting up AppService event bindings...');
     const { appService, appStore, eventBus } = context;
 
     if (!appService) {
-        console.warn('[ApplicationInitializer] ⚠️  AppService not yet initialized for event bindings');
+        Logger.warn(FILENAME, '⚠️  AppService not yet initialized for event bindings');
         return;
     }
 
-    // When a layout is loaded, update AppStore
     appService.subscribe<{ layout: HomesteadLayout }>('LayoutLoadedEvent', (event) => {
-        console.log('[Event Flow] LayoutLoadedEvent → AppStore.dispatch + EventBus.publish');
+        Logger.info('Event Flow', 'LayoutLoadedEvent → AppStore.dispatch + EventBus.publish');
         appStore.dispatch('LOAD_LAYOUT', event.layout);
         eventBus.publish('layout:loaded', event);
     });
 
-    // When a layer is created, update AppStore
     appService.subscribe<{ layer: Layer }>('LayerCreatedEvent', (event) => {
-        console.log('[Event Flow] LayerCreatedEvent → AppStore.dispatch + EventBus.publish');
+        Logger.info('Event Flow', 'LayerCreatedEvent → AppStore.dispatch + EventBus.publish');
         appStore.dispatch('CREATE_LAYER', event.layer);
         eventBus.publish('layer:created', event);
     });
 
-    // When a layer is deleted, update AppStore
     appService.subscribe<{ layerId: string }>('LayerDeletedEvent', (event) => {
-        console.log('[Event Flow] LayerDeletedEvent → AppStore.dispatch + EventBus.publish');
+        Logger.info('Event Flow', 'LayerDeletedEvent → AppStore.dispatch + EventBus.publish');
         appStore.dispatch('DELETE_LAYER', event.layerId);
         eventBus.publish('layer:deleted', event);
     });
 
-    // When a layer is renamed, update AppStore
     appService.subscribe<{ layerId: string; newName: string }>('LayerRenamedEvent', (event) => {
-        console.log('[Event Flow] LayerRenamedEvent → AppStore.dispatch + EventBus.publish');
+        Logger.info('Event Flow', 'LayerRenamedEvent → AppStore.dispatch + EventBus.publish');
         appStore.dispatch('RENAME_LAYER', {
             layerId: event.layerId,
             newName: event.newName
@@ -806,17 +781,15 @@ function setupAppServiceEventBindings(context: ApplicationContext): void {
         eventBus.publish('layer:renamed', event);
     });
 
-    // When a decoration is added, update AppStore
     appService.subscribe<{ layerId: string; decoration: Decoration }>('DecorationAddedEvent', (event) => {
-        console.log('[Event Flow] DecorationAddedEvent → AppStore.dispatch + EventBus.publish');
+        Logger.info('Event Flow', 'DecorationAddedEvent → AppStore.dispatch + EventBus.publish');
         // The layout and AppStore share the same layer instances; handlers have already added it.
         appStore.dispatch('SET_DIRTY', true);
         eventBus.publish('decoration:added', event);
     });
 
-    // When a decoration is deleted, update AppStore
     appService.subscribe<{ layerId: string; decorationId: string }>('DecorationDeletedEvent', (event) => {
-        console.log('[Event Flow] DecorationDeletedEvent → AppStore.dispatch + EventBus.publish');
+        Logger.info('Event Flow', 'DecorationDeletedEvent → AppStore.dispatch + EventBus.publish');
         appStore.dispatch('DELETE_DECORATION', {
             layerId: event.layerId,
             decorationId: event.decorationId
@@ -824,16 +797,14 @@ function setupAppServiceEventBindings(context: ApplicationContext): void {
         eventBus.publish('decoration:deleted', event);
     });
 
-    // When a layer is selected, update SelectionStore
     appService.subscribe<{ layerId: string }>('LayerSelectedEvent', (event) => {
-        console.log('[Event Flow] LayerSelectedEvent → SelectionStore.setActiveLayer + EventBus.publish');
+        Logger.info('Event Flow', 'LayerSelectedEvent → SelectionStore.setActiveLayer + EventBus.publish');
         context.selectionStore.setActiveLayer(event.layerId);
         eventBus.publish('layer:selected', event);
     });
 
-    // When a decoration is updated, update AppStore
     appService.subscribe<{ layerId: string; decoration: Decoration }>('DecorationUpdatedEvent', (event) => {
-        console.log('[Event Flow] DecorationUpdatedEvent → AppStore.dispatch + EventBus.publish');
+        Logger.info('Event Flow', 'DecorationUpdatedEvent → AppStore.dispatch + EventBus.publish');
         appStore.dispatch('UPDATE_DECORATION', {
             layerId: event.layerId,
             decoration: event.decoration
@@ -841,9 +812,8 @@ function setupAppServiceEventBindings(context: ApplicationContext): void {
         eventBus.publish('decoration:updated', event);
     });
 
-    // When layer visibility is toggled, update AppStore
     appService.subscribe<{ layerId: string; isVisible: boolean }>('LayerVisibilityToggledEvent', (event) => {
-        console.log('[Event Flow] LayerVisibilityToggledEvent → AppStore.dispatch + EventBus.publish');
+        Logger.info('Event Flow', 'LayerVisibilityToggledEvent → AppStore.dispatch + EventBus.publish');
         appStore.dispatch('TOGGLE_LAYER_VISIBILITY', {
             layerId: event.layerId,
             isVisible: event.isVisible
@@ -851,9 +821,8 @@ function setupAppServiceEventBindings(context: ApplicationContext): void {
         eventBus.publish('layer:visibility:toggled', event);
     });
 
-    // When layer color is changed, update AppStore
     appService.subscribe<{ layerId: string; color: string }>('LayerColorChangedEvent', (event) => {
-        console.log('[Event Flow] LayerColorChangedEvent → AppStore.dispatch + EventBus.publish');
+        Logger.info('Event Flow', 'LayerColorChangedEvent → AppStore.dispatch + EventBus.publish');
         appStore.dispatch('SET_LAYER_COLOR', {
             layerId: event.layerId,
             color: event.color
@@ -861,9 +830,8 @@ function setupAppServiceEventBindings(context: ApplicationContext): void {
         eventBus.publish('layer:color:changed', event);
     });
 
-    // When decorations are moved between layers, update AppStore
     appService.subscribe<{ decorationIds: string[]; targetLayerId: string; sourceMapping: Record<string, string> }>('DecorationsMovedEvent', (event) => {
-        console.log('[Event Flow] DecorationsMovedEvent → AppStore.dispatch + EventBus.publish');
+        Logger.info('Event Flow', 'DecorationsMovedEvent → AppStore.dispatch + EventBus.publish');
         appStore.dispatch('MOVE_DECORATIONS', {
             decorationIds: event.decorationIds,
             targetLayerId: event.targetLayerId,
@@ -872,9 +840,8 @@ function setupAppServiceEventBindings(context: ApplicationContext): void {
         eventBus.publish('decorations:moved', event);
     });
 
-    // When decorations are deleted, update AppStore
     appService.subscribe<{ decorationIds: string[]; sourceMapping: Record<string, string> }>('DecorationsDeletedEvent', (event) => {
-        console.log('[Event Flow] DecorationsDeletedEvent → AppStore.dispatch + EventBus.publish');
+        Logger.info('Event Flow', 'DecorationsDeletedEvent → AppStore.dispatch + EventBus.publish');
         appStore.dispatch('DELETE_DECORATIONS', {
             decorationIds: event.decorationIds,
             sourceMapping: event.sourceMapping
@@ -882,17 +849,15 @@ function setupAppServiceEventBindings(context: ApplicationContext): void {
         eventBus.publish('decorations:deleted', event);
     });
 
-    // When zoom is changed, update ZoomStore
     appService.subscribe<{ newZoom: number }>('ZoomChangedEvent', (event) => {
-        console.log('[Event Flow] ZoomChangedEvent → ZoomStore.setZoom + EventBus.publish');
+        Logger.info('Event Flow', 'ZoomChangedEvent → ZoomStore.setZoom + EventBus.publish');
         const currentZoom = context.zoomStore.transform.scaleX;
         context.zoomStore.zoom(event.newZoom / currentZoom);
         eventBus.publish('zoom:changed', event);
     });
 
-    // When pan is changed, update ZoomStore
     appService.subscribe<{ newPan: { x: number; y: number } }>('PanChangedEvent', (event) => {
-        console.log('[Event Flow] PanChangedEvent → ZoomStore.setPan + EventBus.publish');
+        Logger.info('Event Flow', 'PanChangedEvent → ZoomStore.setPan + EventBus.publish');
         context.zoomStore.pan(event.newPan.x, event.newPan.y);
         eventBus.publish('pan:changed', event);
     });
@@ -925,7 +890,7 @@ export function executeCommand(context: ApplicationContext, commandName: string,
             throw new Error('Command loader not available. Use server-side command execution.');
         }
     } catch (error) {
-        console.error(`Error executing command ${commandName}:`, error);
+        Logger.error(FILENAME, `Error executing command ${commandName}:`, error);
         throw error;
     }
 }
@@ -957,7 +922,7 @@ export function executeQuery(context: ApplicationContext, queryName: string, que
             throw new Error('Query loader not available. Use server-side query execution.');
         }
     } catch (error) {
-        console.error(`Error executing query ${queryName}:`, error);
+        Logger.error(FILENAME, `Error executing query ${queryName}:`, error);
         throw error;
     }
 }

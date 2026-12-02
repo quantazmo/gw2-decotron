@@ -9,8 +9,8 @@ import { describe, test, it, expect, beforeEach, vi } from 'vitest';
 import { ResetLayoutHandler } from '../../src/application/handlers/ResetLayoutHandler.js';
 import { ResetLayoutCommand } from '../../src/application/commands/ResetLayoutCommand.js';
 import { DockPanelLayoutStore } from '../../src/ui/stores/DockPanelLayoutStore.js';
-import { DockLayoutConfiguration, createPanelNode, createSplitNode } from '../../src/domain/DockLayoutConfiguration.js';
 import { PANEL_IDS } from '../../src/config/constants.js';
+import { UILayout } from '../../src/domain/storage/UILayout.js';
 
 describe('ResetLayoutHandler', () => {
     let layoutStore;
@@ -22,7 +22,7 @@ describe('ResetLayoutHandler', () => {
         repositoryMock = {
             clear: vi.fn(),
             save: vi.fn(),
-            load: vi.fn(() => DockLayoutConfiguration.createDefault()),
+            load: vi.fn(() => new UILayout()),
         };
         handler = new ResetLayoutHandler(layoutStore, repositoryMock);
     });
@@ -34,15 +34,16 @@ describe('ResetLayoutHandler', () => {
     describe('handle', () => {
         it('should replace the current layout with the default layout', () => {
             // Arrange: custom layout (two panels only — a mid-flight state)
-            const custom = new DockLayoutConfiguration(
-                createSplitNode('vertical', 0.5,
-                    createPanelNode(PANEL_IDS.MAP),
-                    createSplitNode('horizontal', 0.5,
-                        createPanelNode(PANEL_IDS.LAYERS),
-                        createPanelNode(PANEL_IDS.DECORATION_LIST)
+            const custom = new UILayout({
+                tree:
+                    UILayout.createSplitNode('vertical', 0.5,
+                        UILayout.createPanelNode(PANEL_IDS.MAP),
+                        UILayout.createSplitNode('horizontal', 0.5,
+                            UILayout.createPanelNode(PANEL_IDS.LAYERS),
+                            UILayout.createPanelNode(PANEL_IDS.DECORATION_LIST)
+                        )
                     )
-                )
-            );
+            });
             layoutStore.setState(custom);
             expect(layoutStore.getState().tree.first.panelId).toBe(PANEL_IDS.MAP);
 
@@ -51,7 +52,7 @@ describe('ResetLayoutHandler', () => {
 
             // Assert: state is now the canonical default
             const state = layoutStore.getState();
-            const defaultLayout = DockLayoutConfiguration.createDefault();
+            const defaultLayout = new UILayout();
 
             expect(JSON.stringify(state.tree)).toBe(JSON.stringify(defaultLayout.tree));
             expect(state.version).toBe(defaultLayout.version);
@@ -65,7 +66,7 @@ describe('ResetLayoutHandler', () => {
 
             expect(listener).toHaveBeenCalledTimes(1);
             const received = listener.mock.calls[0][0];
-            expect(received).toBeInstanceOf(DockLayoutConfiguration);
+            expect(received).toBeInstanceOf(UILayout);
         });
 
         it('should call repository.clear() to remove the persisted layout', () => {
@@ -79,7 +80,7 @@ describe('ResetLayoutHandler', () => {
 
             expect(() => noRepoHandler.handle(new ResetLayoutCommand())).not.toThrow();
             const state = layoutStore.getState();
-            const defaultLayout = DockLayoutConfiguration.createDefault();
+            const defaultLayout = new UILayout();
             expect(JSON.stringify(state.tree)).toBe(JSON.stringify(defaultLayout.tree));
         });
 
@@ -98,7 +99,7 @@ describe('ResetLayoutHandler', () => {
     test('execute() delegates to handle() and resets layout store', () => {
         handler.execute(new ResetLayoutCommand());
         const layout = layoutStore.getState();
-        expect(layout).toBeInstanceOf(DockLayoutConfiguration);
+        expect(layout).toBeInstanceOf(UILayout);
         expect(layout.validate().valid).toBe(true);
     });
 });

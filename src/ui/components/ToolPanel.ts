@@ -4,6 +4,7 @@
  * Collapse/expand groups
  */
 
+import { Logger } from '../../application/Logger.js';
 import * as domHelpers from '../domHelpers.js';
 
 type ToolPanelEntry = {
@@ -77,7 +78,7 @@ class ToolPanel {
             });
         });
 
-        console.log(`[ToolPanel] Attached ${existingGroups.length} existing tool groups`);
+        Logger.info(this, `Attached ${existingGroups.length} existing tool groups`);
     }
 
     /**

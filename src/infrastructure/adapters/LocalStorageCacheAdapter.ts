@@ -5,6 +5,8 @@
  * Supports different cache durations per item type and automatic expiration.
  */
 
+import { Logger } from "../../application/Logger";
+
 interface LocalStorageCacheOptions {
     defaultTTL?: number;
     storagePrefix?: string;
@@ -61,7 +63,7 @@ export class LocalStorageCacheAdapter {
             return wrapper.value;
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            console.warn(`Failed to get cache item '${key}': ${message}`);
+            Logger.warn(this, `Failed to get cache item '${key}': ${message}`);
             return null;
         }
     }
@@ -87,7 +89,7 @@ export class LocalStorageCacheAdapter {
             localStorage.setItem(fullKey, JSON.stringify(wrapper));
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            console.warn(`Failed to set cache item '${key}': ${message}`);
+            Logger.warn(this, `Failed to set cache item '${key}': ${message}`);
             // Don't throw - cache failures shouldn't crash the app
         }
     }
@@ -103,7 +105,7 @@ export class LocalStorageCacheAdapter {
             localStorage.removeItem(fullKey);
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            console.warn(`Failed to delete cache item '${key}': ${message}`);
+            Logger.warn(this, `Failed to delete cache item '${key}': ${message}`);
         }
     }
 
@@ -133,7 +135,7 @@ export class LocalStorageCacheAdapter {
             }
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            console.warn(`Failed to clear cache: ${message}`);
+            Logger.warn(this, `Failed to clear cache: ${message}`);
         }
     }
 
@@ -161,7 +163,7 @@ export class LocalStorageCacheAdapter {
             }
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            console.warn(`Failed to clear expired cache items: ${message}`);
+            Logger.warn(this, `Failed to clear expired cache items: ${message}`);
         }
     }
 
@@ -201,7 +203,7 @@ export class LocalStorageCacheAdapter {
             };
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            console.warn(`Failed to get cache stats: ${message}`);
+            Logger.warn(this, `Failed to get cache stats: ${message}`);
             return {
                 itemCount: 0,
                 expiredCount: 0,

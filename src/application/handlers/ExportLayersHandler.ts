@@ -5,6 +5,7 @@
  */
 import { XmlExportAdapter } from '../../infrastructure/XmlExportAdapter.js';
 import { AppStore } from '../../ui/stores/AppStore.ts';
+import { Logger } from '../Logger.ts';
 
 type ExportStore = Pick<AppStore, 'getState'>;
 type DownloadFunction = (xmlString: string, filename: string) => void | Promise<void>;
@@ -107,7 +108,7 @@ export class ExportLayersHandler {
                 // User dismissed the dialog (AbortError) — treat as cancellation
                 if (err instanceof Error && err.name === 'AbortError') return;
                 // Any other error: fall through to the anchor-click fallback
-                console.warn('[ExportLayersHandler] showSaveFilePicker failed, falling back:', err);
+                Logger.warn(this, 'showSaveFilePicker failed, falling back:', err);
             }
         }
 

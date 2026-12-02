@@ -6,12 +6,8 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { DockManager } from '../../src/ui/components/DockManager.js';
 import { DockPanelLayoutStore } from '../../src/ui/stores/DockPanelLayoutStore.js';
-import {
-    DockLayoutConfiguration,
-    createPanelNode,
-    createSplitNode
-} from '../../src/domain/DockLayoutConfiguration.js';
 import { PANEL_IDS } from '../../src/config/constants.js';
+import { UILayout } from '../../src/domain/storage/UILayout.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -130,30 +126,6 @@ describe('DockManager Integration', () => {
     // ─────────────────────────────────────────────────────────────────────────
 
     describe('re-render on store change', () => {
-        test('re-renders when LayoutStore state is updated', () => {
-            dockManager = new DockManager(rootElement, layoutStore, panelContentMap, null, eventBus);
-            dockManager.mount();
-
-            // Verify initial layout has 3 dividers (3 split nodes)
-            expect(rootElement.querySelectorAll('.divider-resizer').length).toBe(2);
-
-            // Replace the tree with a simpler layout:
-            //   Map | TabGroup(layers, decorationList)
-            const simpleTree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createTabGroupNode([PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST])
-            );
-            layoutStore.setState(new DockLayoutConfiguration(simpleTree));
-
-            // After re-render: only 1 split node → 1 divider
-            expect(rootElement.querySelectorAll('.divider-resizer').length).toBe(1);
-
-            // Tab group should be rendered
-            const tabBar = rootElement.querySelector('.tab-bar');
-            expect(tabBar).not.toBeNull();
-            expect(tabBar.querySelectorAll('.tab-button').length).toBe(2);
-        });
-
         test('panel content elements survive re-render (not cloned)', () => {
             dockManager = new DockManager(rootElement, layoutStore, panelContentMap, null, eventBus);
             dockManager.mount();
@@ -162,7 +134,7 @@ describe('DockManager Integration', () => {
 
             // Trigger a re-render with the same tree structure
             const layout = layoutStore.getState();
-            layoutStore.setState(new DockLayoutConfiguration(layout.tree, layout.version));
+            layoutStore.setState(new UILayout({ tree: layout.tree, version: layout.version }));
 
             // The same DOM element should be reused
             const mapContentAfter = rootElement.querySelector(`#content-${PANEL_IDS.MAP}`);
@@ -184,22 +156,6 @@ describe('DockManager Integration', () => {
             const regions = rootElement.querySelectorAll('.dock-region');
             expect(regions.length).toBe(3);
         });
-
-        test('only the active tab panel content is displayed in tab group', () => {
-            const tabbedTree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createTabGroupNode([PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST], 0)
-            );
-            layoutStore.setState(new DockLayoutConfiguration(tabbedTree));
-
-            dockManager = new DockManager(rootElement, layoutStore, panelContentMap, null, eventBus);
-            dockManager.mount();
-
-            // Active tab (Layers at index 0) content should be in the tab content area
-            const tabContentArea = rootElement.querySelector('.tab-content-area');
-            expect(tabContentArea).not.toBeNull();
-            expect(tabContentArea.querySelector(`#content-${PANEL_IDS.LAYERS}`)).not.toBeNull();
-        });
     });
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -213,14 +169,14 @@ describe('DockManager Integration', () => {
             //     V-split(Map, Layers),
             //     DecorationList
             //   )
-            const nestedTree = createSplitNode('horizontal', 0.5,
-                createSplitNode('vertical', 0.6,
-                    createPanelNode(PANEL_IDS.MAP),
-                    createPanelNode(PANEL_IDS.LAYERS)
+            const nestedTree = UILayout.createSplitNode('horizontal', 0.5,
+                UILayout.createSplitNode('vertical', 0.6,
+                    UILayout.createPanelNode(PANEL_IDS.MAP),
+                    UILayout.createPanelNode(PANEL_IDS.LAYERS)
                 ),
-                createPanelNode(PANEL_IDS.DECORATION_LIST)
+                UILayout.createPanelNode(PANEL_IDS.DECORATION_LIST)
             );
-            layoutStore.setState(new DockLayoutConfiguration(nestedTree));
+            layoutStore.setState(new UILayout({ tree: nestedTree }));
 
             dockManager = new DockManager(rootElement, layoutStore, panelContentMap, null, eventBus);
             dockManager.mount();
@@ -239,46 +195,15 @@ describe('DockManager Integration', () => {
             });
         });
 
-        test('renders mixed split and tab layout', () => {
-            // V-split(
-            //   Map,
-            //   H-split(
-            //     TabGroup(Layers, DecorationList),
-            //     Inspector
-            //   )
-            // )
-            const mixedTree = createSplitNode('vertical', 0.7,
-                createPanelNode(PANEL_IDS.MAP),
-                createSplitNode('horizontal', 0.6,
-                    createTabGroupNode([PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST]),
-                    createPanelNode(PANEL_IDS.INSPECTOR)
-                )
-            );
-            layoutStore.setState(new DockLayoutConfiguration(mixedTree));
-
-            dockManager = new DockManager(rootElement, layoutStore, panelContentMap, null, eventBus);
-            dockManager.mount();
-
-            // 1 tabbed container
-            expect(rootElement.querySelector('.tabbed-container')).not.toBeNull();
-
-            // 2 split nodes → 2 dividers
-            expect(rootElement.querySelectorAll('.divider-resizer').length).toBe(2);
-
-            // Tab bar has 2 buttons
-            const tabButtons = rootElement.querySelectorAll('.tab-button');
-            expect(tabButtons.length).toBe(2);
-        });
-
         test('each split node direction is reflected in stacked container class', () => {
-            const tree = createSplitNode('horizontal', 0.5,
-                createSplitNode('vertical', 0.6,
-                    createPanelNode(PANEL_IDS.MAP),
-                    createPanelNode(PANEL_IDS.LAYERS)
+            const tree = UILayout.createSplitNode('horizontal', 0.5,
+                UILayout.createSplitNode('vertical', 0.6,
+                    UILayout.createPanelNode(PANEL_IDS.MAP),
+                    UILayout.createPanelNode(PANEL_IDS.LAYERS)
                 ),
-                createPanelNode(PANEL_IDS.DECORATION_LIST)
+                UILayout.createPanelNode(PANEL_IDS.DECORATION_LIST)
             );
-            layoutStore.setState(new DockLayoutConfiguration(tree));
+            layoutStore.setState(new UILayout({ tree: tree }));
 
             dockManager = new DockManager(rootElement, layoutStore, panelContentMap, null, eventBus);
             dockManager.mount();
@@ -290,34 +215,6 @@ describe('DockManager Integration', () => {
             // Inner child is a vertical split
             const verticalContainers = rootElement.querySelectorAll('.stacked-vertical');
             expect(verticalContainers.length).toBe(1);
-        });
-    });
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // Tab activation via EventBus
-    // ─────────────────────────────────────────────────────────────────────────
-
-    describe('tab activation integration', () => {
-        test('layout:tab-activated event updates store activeIndex', () => {
-            const tabbedTree = createSplitNode('vertical', 0.75,
-                createPanelNode(PANEL_IDS.MAP),
-                createTabGroupNode([PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST, PANEL_IDS.INSPECTOR], 0)
-            );
-            layoutStore.setState(new DockLayoutConfiguration(tabbedTree));
-
-            dockManager = new DockManager(rootElement, layoutStore, panelContentMap, null, eventBus);
-            dockManager.mount();
-
-            // Simulate tab activation event for the second tab
-            eventBus.publish('layout:tab-activated', {
-                panels: [PANEL_IDS.LAYERS, PANEL_IDS.DECORATION_LIST, PANEL_IDS.INSPECTOR],
-                activeIndex: 1
-            });
-
-            // Verify the store was updated
-            const updatedTree = layoutStore.getState().tree;
-            expect(updatedTree.second.type).toBe('tabgroup');
-            expect(updatedTree.second.activeIndex).toBe(1);
         });
     });
 
@@ -337,7 +234,7 @@ describe('DockManager Integration', () => {
 
             // Subsequent store changes should NOT trigger re-render
             const htmlBefore = rootElement.innerHTML;
-            layoutStore.setState(DockLayoutConfiguration.createDefault());
+            layoutStore.setState(new UILayout());
             expect(rootElement.innerHTML).toBe(htmlBefore);
 
             dockManager = null; // prevent afterEach double-unmount

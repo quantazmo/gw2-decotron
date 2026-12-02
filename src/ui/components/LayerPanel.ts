@@ -15,6 +15,7 @@ import type { AppService } from '../../application/AppService.js';
 import type { EventBus } from '../EventBus.js';
 import type { Layer } from '../../domain/Layer.js';
 import type { ContextMenu } from './ContextMenu.js';
+import { Logger } from '../../application/Logger.js';
 
 class LayerPanel {
     private container: HTMLElement;
@@ -31,7 +32,7 @@ class LayerPanel {
     private _colorDialog: DecorationLayerColorDialog;
 
     constructor(containerElement: HTMLElement, appStore: AppStore, selectionStore: SelectionStore, appService: AppService, eventBus: EventBus) {
-        console.log('[LayerPanel] 🚀 LayerPanel constructor called');
+        Logger.info(this, '🚀 LayerPanel constructor called');
 
         this.container = containerElement;
         this.appStore = appStore;
@@ -52,11 +53,11 @@ class LayerPanel {
         /** @type {DecorationLayerColorDialog} Dialog for changing layer color */
         this._colorDialog = new DecorationLayerColorDialog();
 
-        console.log('[LayerPanel]   ↳ Initializing component...');
+        Logger.info(this, '  ↳ Initializing component...');
         this.initialize();
-        console.log('[LayerPanel]   ↳ Subscribing to changes...');
+        Logger.info(this, '  ↳ Subscribing to changes...');
         this.subscribeToChanges();
-        console.log('[LayerPanel] ✅ LayerPanel initialized');
+        Logger.info(this, '✅ LayerPanel initialized');
     }
 
     /**
@@ -78,13 +79,13 @@ class LayerPanel {
      * Bind HTML buttons if they exist
      */
     bindHTMLButtons(): void {
-        console.log('[LayerPanel] ⚡ Binding HTML buttons...');
+        Logger.info(this, '⚡ Binding HTML buttons...');
         // Get buttons from HTML
         const addLayerBtn = document.getElementById('add-layer-btn');
         const deleteLayerBtn = document.querySelector<HTMLElement>('[id*="delete"][id*="layer"], [id*="remove"][id*="layer"]');
 
         if (addLayerBtn) {
-            console.log('[LayerPanel]   ↳ Binding add-layer-btn...');
+            Logger.info(this, '  ↳ Binding add-layer-btn...');
             this.createLayerBtn = addLayerBtn;
             eventBinders.bindCreateLayerButton(
                 this.createLayerBtn,
@@ -92,11 +93,11 @@ class LayerPanel {
                 this.eventBus
             );
         } else {
-            console.warn('[LayerPanel] ⚠️  add-layer-btn not found in DOM');
+            Logger.warn(this, '⚠️  add-layer-btn not found in DOM');
         }
 
         if (deleteLayerBtn) {
-            console.log('[LayerPanel]   ↳ Binding delete layer button...');
+            Logger.info(this, '  ↳ Binding delete layer button...');
             this.deleteLayerBtn = deleteLayerBtn;
             eventBinders.bindDeleteLayerButton(
                 this.deleteLayerBtn,
@@ -106,7 +107,7 @@ class LayerPanel {
                 (layerId) => { void this.deleteLayer(layerId); }
             );
         } else {
-            console.warn('[LayerPanel] ⚠️  delete layer button not found in DOM');
+            Logger.warn(this, '⚠️  delete layer button not found in DOM');
         }
 
         const exportBtn = document.getElementById('export-btn');
@@ -124,18 +125,18 @@ class LayerPanel {
      * Subscribe to store changes
      */
     subscribeToChanges(): void {
-        console.log('[LayerPanel] ⚡ Subscribing to store changes...');
+        Logger.info(this, '⚡ Subscribing to store changes...');
         // Listen to app state changes
-        console.log('[LayerPanel]   ↳ Subscribing to AppStore...');
+        Logger.info(this, '  ↳ Subscribing to AppStore...');
         this.appStore.subscribe((state) => {
-            console.log('[LayerPanel] 🔄 AppStore changed, rendering layers...');
+            Logger.info(this, '🔄 AppStore changed, rendering layers...');
             this.render(state);
         });
 
         // Listen to selection changes
-        console.log('[LayerPanel]   ↳ Subscribing to SelectionStore...');
+        Logger.info(this, '  ↳ Subscribing to SelectionStore...');
         this.selectionStore.subscribe((selectionState) => {
-            console.log('[LayerPanel] 🔄 SelectionStore changed, updating active layer:', selectionState.activeLayerId);
+            Logger.info(this, '🔄 SelectionStore changed, updating active layer:', selectionState.activeLayerId);
             this.updateActiveLayer(selectionState.activeLayerId);
         });
     }
@@ -145,7 +146,7 @@ class LayerPanel {
      * @param {Object} state - App state
      */
     render(state: ReturnType<AppStore['getState']>): void {
-        console.log('[LayerPanel] ⚡ render() called with state:', {
+        Logger.info(this, '⚡ render() called with state:', {
             layers: state.layers?.length || 0,
             activeLayerId: state.activeLayerId
         });
@@ -158,7 +159,7 @@ class LayerPanel {
             (layer, isActive) => this.createLayerElement(layer, isActive)
         );
 
-        console.log('[LayerPanel] ✅ render() complete');
+        Logger.info(this, '✅ render() complete');
     }
 
     /**
@@ -221,7 +222,7 @@ class LayerPanel {
                         payload: { layerId: layer.id, color: chosenColor }
                     });
                 } catch (error) {
-                    console.error('[LayerPanel] Error setting layer color:', error);
+                    Logger.error(this, 'Error setting layer color:', error);
                 }
             }
         });
@@ -239,7 +240,7 @@ class LayerPanel {
                     }
                 });
             } catch (error) {
-                console.error('[LayerPanel] Error toggling layer visibility:', error);
+                Logger.error(this, 'Error toggling layer visibility:', error);
             }
         });
 
@@ -289,7 +290,7 @@ class LayerPanel {
                     payload: { decorationIds, targetLayerId: layer.id }
                 });
             } catch (err) {
-                console.error('[LayerPanel] Error processing drop:', err);
+                Logger.error(this, 'Error processing drop:', err);
             }
         });
 
@@ -373,7 +374,7 @@ class LayerPanel {
                 }
             });
         } catch (error) {
-            console.error('[LayerPanel] Error merging layer:', error);
+            Logger.error(this, 'Error merging layer:', error);
             this.eventBus.publish('ERROR', { message: 'Failed to merge layer' });
         }
     }
@@ -463,7 +464,7 @@ class LayerPanel {
                 payload: { layerId }
             });
         } catch (error) {
-            console.error('Error deleting layer:', error);
+            Logger.error(this, 'Error deleting layer:', error);
             this.eventBus.publish('ERROR', { message: 'Failed to delete layer' });
         }
     }

@@ -9,6 +9,9 @@ import { SelectionStore } from './stores/SelectionStore.ts';
 import { ZoomStore } from './stores/ZoomStore.ts';
 import { EventBus } from './EventBus.ts';
 import { Layer } from '../domain/Layer.ts';
+import { Logger } from '../application/Logger.ts';
+
+const FILENAME = 'eventBinders';
 
 /**
  * Bind layer creation button
@@ -17,10 +20,10 @@ import { Layer } from '../domain/Layer.ts';
  * @param {EventBus} eventBus - The EventBus instance
  */
 function bindCreateLayerButton(button: HTMLElement, appService: Pick<AppService, 'execute'>, eventBus: EventBus): void {
-    console.log('[eventBinders] ⚡ bindCreateLayerButton() called');
+    Logger.info(FILENAME, '⚡ bindCreateLayerButton() called');
 
     button.addEventListener('click', () => {
-        console.log('[eventBinders] 🔘 Create layer button CLICKED');
+        Logger.info(FILENAME, '🔘 Create layer button CLICKED');
         try {
             const command = {
                 type: 'CreateLayerCommand',
@@ -29,16 +32,16 @@ function bindCreateLayerButton(button: HTMLElement, appService: Pick<AppService,
                 }
             };
 
-            console.log('[eventBinders]   ↳ Executing CreateLayerCommand...');
+            Logger.info(FILENAME, '  ↳ Executing CreateLayerCommand...');
             appService.execute(command);
-            console.log('[eventBinders] ✅ CreateLayerCommand executed');
+            Logger.info(FILENAME, '✅ CreateLayerCommand executed');
         } catch (error) {
-            console.error('[eventBinders] ❌ Error creating layer:', error);
+            Logger.error(FILENAME, '❌ Error creating layer:', error);
             eventBus.publish('ERROR', { message: 'Failed to create layer' });
         }
     });
 
-    console.log('[eventBinders] ✅ Create layer button bound');
+    Logger.info(FILENAME, '✅ Create layer button bound');
 }
 
 /**
@@ -49,16 +52,16 @@ function bindCreateLayerButton(button: HTMLElement, appService: Pick<AppService,
  * @param {EventBus} eventBus - The EventBus instance
  */
 function bindDeleteLayerButton(button: HTMLElement, appService: Pick<AppService, 'execute'>, selectionStore: SelectionStore, eventBus: EventBus, onDeleteLayer?: (layerId: string) => void): void {
-    console.log('[eventBinders] ⚡ bindDeleteLayerButton() called');
+    Logger.info(FILENAME, '⚡ bindDeleteLayerButton() called');
 
     button.addEventListener('click', () => {
-        console.log('[eventBinders] 🔘 Delete layer button CLICKED');
+        Logger.info(FILENAME, '🔘 Delete layer button CLICKED');
         try {
             const layerId = selectionStore.getActiveLayerId();
-            console.log(`[eventBinders]   ↳ Active layer ID: ${layerId}`);
+            Logger.info(FILENAME, `  ↳ Active layer ID: ${layerId}`);
 
             if (!layerId) {
-                console.warn('[eventBinders] ⚠️  No layer selected');
+                Logger.warn(FILENAME, '⚠️  No layer selected');
                 eventBus.publish('WARNING', { message: 'No layer selected' });
                 return;
             }
@@ -73,16 +76,16 @@ function bindDeleteLayerButton(button: HTMLElement, appService: Pick<AppService,
                 payload: { layerId }
             };
 
-            console.log('[eventBinders]   ↳ Executing DeleteLayerCommand...');
+            Logger.info(FILENAME, '  ↳ Executing DeleteLayerCommand...');
             appService.execute(command);
-            console.log('[eventBinders] ✅ DeleteLayerCommand executed');
+            Logger.info(FILENAME, '✅ DeleteLayerCommand executed');
         } catch (error) {
-            console.error('[eventBinders] ❌ Error deleting layer:', error);
+            Logger.error(FILENAME, '❌ Error deleting layer:', error);
             eventBus.publish('ERROR', { message: 'Failed to delete layer' });
         }
     });
 
-    console.log('[eventBinders] ✅ Delete layer button bound');
+    Logger.info(FILENAME, '✅ Delete layer button bound');
 }
 
 /**
@@ -110,7 +113,7 @@ function bindRenameLayerInput(input: HTMLInputElement, appService: Pick<AppServi
 
             appService.execute(command);
         } catch (error) {
-            console.error('Error renaming layer:', error);
+            Logger.error(FILENAME, '❌ Error renaming layer:', error);
             eventBus.publish('ERROR', { message: 'Failed to rename layer' });
         }
     });
@@ -171,7 +174,7 @@ function bindFileDropZone(dropZone: HTMLElement, appService: Pick<AppService, 'e
                 await appService.execute(command);
                 eventBus.publish('SUCCESS', { message: 'Layout loaded successfully' });
             } catch (error) {
-                console.error('Error loading layout:', error);
+                Logger.error(FILENAME, '❌ Error loading layout:', error);
                 eventBus.publish('ERROR', { message: 'Failed to load layout' });
             }
         };
@@ -202,7 +205,7 @@ function bindLayerVisibilityToggle(checkbox: HTMLInputElement, layerId: string, 
                 }
             });
         } catch (error) {
-            console.error('Error toggling layer visibility:', error);
+            Logger.error(FILENAME, '❌ Error toggling layer visibility:', error);
             eventBus.publish('ERROR', { message: 'Failed to toggle visibility' });
         }
     });
@@ -353,7 +356,7 @@ function setButtonState(button: HTMLElement | null, enabled: boolean): void {
 function bindExportButton(button: HTMLElement | null, appService: Pick<AppService, 'execute'>, appStore: AppStore, eventBus: EventBus): void {
     if (!button) return;
 
-    console.log('[eventBinders] ⚡ bindExportButton() called');
+    Logger.info(FILENAME, '⚡ bindExportButton() called');
 
     // Sync button enabled state with store
     const syncButtonState = () => {
@@ -365,12 +368,12 @@ function bindExportButton(button: HTMLElement | null, appService: Pick<AppServic
     syncButtonState();
 
     button.addEventListener('click', () => {
-        console.log('[eventBinders] 🔘 Export button CLICKED');
+        Logger.info(FILENAME, '🔘 Export button CLICKED');
         // Publish event — ApplicationInitializer owns the ExportDialog instance
         eventBus.publish('ribbon:export-requested', {});
     });
 
-    console.log('[eventBinders] ✅ Export button bound');
+    Logger.info(FILENAME, '✅ Export button bound');
 }
 
 export {

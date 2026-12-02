@@ -5,25 +5,20 @@
  * and publishes 'layout:changed' events via EventBus.
  */
 
-import { DockLayoutConfiguration } from '../../domain/DockLayoutConfiguration.js';
+import { Logger } from '../../application/Logger.js';
+import { UILayout } from '../../domain/storage/UILayout.js';
+import { LocalStorageRepository } from '../../infrastructure/repositories/LocalStorageRepository.js';
 
 type LayoutStoreEventBus = { publish(eventType: string, data: unknown): void };
-type LayoutStoreRepository = { save(layout: DockLayoutConfiguration): void };
 
 export class DockPanelLayoutStore {
-    private _state: DockLayoutConfiguration;
-    private _listeners: Array<(state: DockLayoutConfiguration) => void>;
+    private _state: UILayout;
+    private _listeners: Array<(state: UILayout) => void>;
     private _eventBus: LayoutStoreEventBus | null;
-    private _repository: LayoutStoreRepository | null;
+    private _repository: LocalStorageRepository | null;
 
-    /**
-     * @param {object} [eventBus]  EventBus instance for publishing domain events.
-     *                             Optional — if omitted, only local listeners are notified.
-     * @param {object} [repository]  LayoutRepository instance for auto-persist.
-     *                               Optional — if omitted, layout is not persisted automatically.
-     */
-    constructor(eventBus: LayoutStoreEventBus | null = null, repository: LayoutStoreRepository | null = null) {
-        this._state = DockLayoutConfiguration.createDefault();
+    constructor(eventBus: LayoutStoreEventBus | null = null, repository: LocalStorageRepository | null = null) {
+        this._state = new UILayout();
         this._listeners = [];
         this._eventBus = eventBus;
         this._repository = repository;
@@ -31,21 +26,20 @@ export class DockPanelLayoutStore {
 
     /**
      * Get the current LayoutConfiguration.
-     * @returns {DockLayoutConfiguration}
+     * @returns {UILayout}
      */
-    getState(): DockLayoutConfiguration {
+    getState(): UILayout {
         return this._state;
     }
 
     /**
      * Replace the layout state and notify all subscribers.
-     * @param {DockLayoutConfiguration} newLayout
      */
-    setState(newLayout: DockLayoutConfiguration): void {
+    setState(newLayout: UILayout): void {
         this._state = newLayout;
         this._notify(newLayout);
         if (this._repository) {
-            this._repository.save(newLayout);
+            this._repository.save(UILayout, newLayout);
         }
         if (this._eventBus) {
             this._eventBus.publish('layout:changed', newLayout);
@@ -57,7 +51,7 @@ export class DockPanelLayoutStore {
      * @param {Function} listener  Called with the new LayoutConfiguration on each change.
      * @returns {Function} Unsubscribe function
      */
-    subscribe(listener: (state: DockLayoutConfiguration) => void): () => void {
+    subscribe(listener: (state: UILayout) => void): () => void {
         if (typeof listener !== 'function') {
             throw new Error('Listener must be a function');
         }
@@ -67,12 +61,12 @@ export class DockPanelLayoutStore {
         };
     }
 
-    _notify(state: DockLayoutConfiguration): void {
+    _notify(state: UILayout): void {
         this._listeners.forEach(listener => {
             try {
                 listener(state);
             } catch (error) {
-                console.error('[LayoutStore] Error in listener:', error);
+                Logger.error(this, 'Error in listener:', error);
             }
         });
     }

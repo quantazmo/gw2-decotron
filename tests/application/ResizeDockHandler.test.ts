@@ -16,16 +16,12 @@ import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { ResizeDockHandler } from '../../src/application/handlers/ResizeDockHandler.js';
 import { ResizeDockCommand } from '../../src/application/commands/ResizeDockCommand.js';
 import { DockPanelLayoutStore } from '../../src/ui/stores/DockPanelLayoutStore.js';
-import {
-    DockLayoutConfiguration,
-    createPanelNode,
-    createSplitNode,
-} from '../../src/domain/DockLayoutConfiguration.js';
 import { PANEL_IDS, LAYOUT } from '../../src/config/constants.js';
+import { DockLayoutNode, SplitNode, UILayout } from '../../src/domain/storage/UILayout.js';
 
 // Helper: build a layout from a given tree
-function makeLayout(tree) {
-    return new DockLayoutConfiguration(tree, 1);
+function makeLayout(tree: DockLayoutNode) {
+    return new UILayout({ tree, version: 1 });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -35,8 +31,8 @@ function makeLayout(tree) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('ResizeDockHandler', () => {
-    let layoutStore;
-    let handler;
+    let layoutStore: DockPanelLayoutStore;
+    let handler: ResizeDockHandler;
 
     beforeEach(() => {
         layoutStore = new DockPanelLayoutStore();
@@ -51,7 +47,7 @@ describe('ResizeDockHandler', () => {
         const command = new ResizeDockCommand([], 0.7);
         handler.handle(command);
 
-        const tree = layoutStore.getState().tree;
+        const tree = layoutStore.getState().tree as SplitNode;
         expect(tree.ratio).toBeCloseTo(0.7);
     });
 
@@ -59,7 +55,7 @@ describe('ResizeDockHandler', () => {
         const command = new ResizeDockCommand(['second'], 0.5);
         handler.handle(command);
 
-        const tree = layoutStore.getState().tree;
+        const tree = layoutStore.getState().tree as SplitNode;
         // Root ratio unchanged
         expect(tree.ratio).toBeCloseTo(0.8125);
         // Nested node ratio updated
@@ -68,18 +64,18 @@ describe('ResizeDockHandler', () => {
 
     test('updates SplitNode at path [\'second\'] on a custom tree', () => {
         // Set up a custom tree with first child as panel and second as split
-        const tree = createSplitNode('vertical', 0.5,
-            createPanelNode(PANEL_IDS.DECORATION_LIST),
-            createSplitNode('horizontal', 0.4,
-                createPanelNode(PANEL_IDS.MAP),
-                createPanelNode(PANEL_IDS.LAYERS)
+        const tree = UILayout.createSplitNode('vertical', 0.5,
+            UILayout.createPanelNode(PANEL_IDS.DECORATION_LIST),
+            UILayout.createSplitNode('horizontal', 0.4,
+                UILayout.createPanelNode(PANEL_IDS.MAP),
+                UILayout.createPanelNode(PANEL_IDS.LAYERS)
             )
         );
         layoutStore.setState(makeLayout(tree));
         const command = new ResizeDockCommand(['second'], 0.6);
         handler.handle(command);
 
-        const result = layoutStore.getState().tree;
+        const result = layoutStore.getState().tree as SplitNode;
         expect(result.second.ratio).toBeCloseTo(0.6);
     });
 
@@ -97,7 +93,7 @@ describe('ResizeDockHandler', () => {
         const command = new ResizeDockCommand(['second'], 0.4);
         const result = handler.handle(command);
 
-        expect(result).toBeInstanceOf(DockLayoutConfiguration);
+        expect(result).toBeInstanceOf(UILayout);
         expect(result.tree.second.ratio).toBeCloseTo(0.4);
     });
 
@@ -185,12 +181,12 @@ describe('ResizeDockHandler', () => {
 
     test('enforces 1-MAP_MIN_RATIO as max-ratio when map is in second child', () => {
         // Create a custom layout: panels | map at root (map in second)
-        const customTree = createSplitNode('vertical', 0.5,
-            createSplitNode('horizontal', 0.5,
-                createPanelNode(PANEL_IDS.LAYERS),
-                createPanelNode(PANEL_IDS.DECORATION_LIST)
+        const customTree = UILayout.createSplitNode('vertical', 0.5,
+            UILayout.createSplitNode('horizontal', 0.5,
+                UILayout.createPanelNode(PANEL_IDS.LAYERS),
+                UILayout.createPanelNode(PANEL_IDS.DECORATION_LIST)
             ),
-            createPanelNode(PANEL_IDS.MAP)
+            UILayout.createPanelNode(PANEL_IDS.MAP)
         );
         layoutStore.setState(makeLayout(customTree));
 
@@ -204,12 +200,12 @@ describe('ResizeDockHandler', () => {
     });
 
     test('does not clamp when map-in-second ratio keeps second side ≥ MAP_MIN_RATIO', () => {
-        const customTree = createSplitNode('vertical', 0.5,
-            createSplitNode('horizontal', 0.5,
-                createPanelNode(PANEL_IDS.LAYERS),
-                createPanelNode(PANEL_IDS.DECORATION_LIST)
+        const customTree = UILayout.createSplitNode('vertical', 0.5,
+            UILayout.createSplitNode('horizontal', 0.5,
+                UILayout.createPanelNode(PANEL_IDS.LAYERS),
+                UILayout.createPanelNode(PANEL_IDS.DECORATION_LIST)
             ),
-            createPanelNode(PANEL_IDS.MAP)
+            UILayout.createPanelNode(PANEL_IDS.MAP)
         );
         layoutStore.setState(makeLayout(customTree));
 
@@ -260,7 +256,7 @@ describe('ResizeDockHandler', () => {
         const command = new ResizeDockCommand(['second'], 0.5);
         const fromExecute = handler.execute(command);
 
-        expect(fromExecute).toBeInstanceOf(DockLayoutConfiguration);
+        expect(fromExecute).toBeInstanceOf(UILayout);
         expect(fromExecute.tree.second.ratio).toBeCloseTo(0.5);
     });
 
@@ -270,12 +266,12 @@ describe('ResizeDockHandler', () => {
 
     test('updates SplitNode at path [first] when first child is a split (line 57)', () => {
         // Build layout where first child IS a SplitNode
-        const tree = createSplitNode('vertical', 0.5,
-            createSplitNode('horizontal', 0.5,
-                createPanelNode(PANEL_IDS.LAYERS),
-                createPanelNode(PANEL_IDS.DECORATION_LIST)
+        const tree = UILayout.createSplitNode('vertical', 0.5,
+            UILayout.createSplitNode('horizontal', 0.5,
+                UILayout.createPanelNode(PANEL_IDS.LAYERS),
+                UILayout.createPanelNode(PANEL_IDS.DECORATION_LIST)
             ),
-            createPanelNode(PANEL_IDS.MAP)
+            UILayout.createPanelNode(PANEL_IDS.MAP)
         );
         layoutStore.setState(makeLayout(tree));
 
@@ -291,7 +287,7 @@ describe('ResizeDockHandler', () => {
     // ─────────────────────────────────────────────────────────────────────────
 
     test('throws when resulting layout fails validation (line 141)', () => {
-        const spy = vi.spyOn(DockLayoutConfiguration.prototype, 'validate')
+        const spy = vi.spyOn(UILayout.prototype, 'validate')
             .mockReturnValue({ valid: false, errors: ['mock error'] });
         try {
             expect(() => handler.handle(new ResizeDockCommand([], 0.5)))

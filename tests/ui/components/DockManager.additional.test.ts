@@ -12,12 +12,8 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { DockManager } from '../../../src/ui/components/DockManager.js';
 import { DockPanelLayoutStore } from '../../../src/ui/stores/DockPanelLayoutStore.js';
-import {
-    DockLayoutConfiguration,
-    createPanelNode,
-    createSplitNode,
-} from '../../../src/domain/DockLayoutConfiguration.js';
 import { PANEL_IDS } from '../../../src/config/constants.js';
+import { UILayout } from '../../../src/domain/storage/UILayout.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -183,14 +179,14 @@ describe('DockManager — additional coverage', () => {
 
     test('sets maxRatio constraint when map panel is in second child of split', () => {
         // Build layout where map is in second child
-        const tree = createSplitNode('vertical', 0.5,
-            createSplitNode('horizontal', 0.5,
-                createPanelNode(PANEL_IDS.LAYERS),
-                createPanelNode(PANEL_IDS.DECORATION_LIST)
+        const tree = UILayout.createSplitNode('vertical', 0.5,
+            UILayout.createSplitNode('horizontal', 0.5,
+                UILayout.createPanelNode(PANEL_IDS.LAYERS),
+                UILayout.createPanelNode(PANEL_IDS.DECORATION_LIST)
             ),
-            createPanelNode(PANEL_IDS.MAP)
+            UILayout.createPanelNode(PANEL_IDS.MAP)
         );
-        layoutStore.setState(new DockLayoutConfiguration(tree));
+        layoutStore.setState(new UILayout({ tree: tree }));
 
         const dm = new DockManager(rootElement, layoutStore, panelContentMap);
         dm.mount();

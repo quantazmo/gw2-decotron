@@ -13,6 +13,8 @@ import type { GW2Map } from '../../domain/GW2Map.js';
 import type { Layer } from '../../domain/Layer.js';
 import type { Decoration } from '../../domain/Decoration.js';
 import { MapType } from '../../domain/MapType.js';
+import { DecorationDisplayMode } from '../../domain/storage/UserSettings.js';
+import { Logger } from '../../application/Logger.js';
 
 declare global {
     interface Window {
@@ -120,7 +122,7 @@ class MapViewer {
     private decorationsGroup!: SVGGElement;
     private currentMap: GW2Map | null;
     private currentLayers: MapViewerLayer[];
-    private _decorationDisplayMode: 'small' | 'large' | 'icon' = 'small';
+    private _decorationDisplayMode: DecorationDisplayMode = 'small';
     private _decorationIconApi: DecorationIconApi | null;
     private _decorationIcons = new Map<number, string>();
     private _requestedDecorationIds = new Set<number>();
@@ -325,7 +327,7 @@ class MapViewer {
         const xZoom = window.xZoom;
         const yZoom = window.yZoom;
         if (typeof xZoom !== 'function' || typeof yZoom !== 'function') {
-            console.error('xZoom/yZoom functions not available');
+            Logger.error(this, 'xZoom/yZoom functions not available');
             return;
         }
 
@@ -371,7 +373,7 @@ class MapViewer {
         const xZoom = window.xZoom;
         const yZoom = window.yZoom;
         if (!xZoom || !yZoom) {
-            console.error('xZoom/yZoom functions not available');
+            Logger.error(this, 'xZoom/yZoom functions not available');
             return;
         }
 
@@ -471,13 +473,13 @@ class MapViewer {
     createDecorationElement(decoration: MapViewerDecoration, layerColor?: string): SVGCircleElement | null {
         // Ensure decoration has valid position
         if (!decoration || !decoration.position || typeof decoration.position.x !== 'number' || typeof decoration.position.y !== 'number') {
-            console.warn('Invalid decoration position:', decoration);
+            Logger.warn(this, 'Invalid decoration position:', decoration);
             return null;
         }
 
         // Use global xZoom/yZoom functions for coordinate transformation
         if (typeof window.xZoom !== 'function' || typeof window.yZoom !== 'function') {
-            console.error('xZoom/yZoom functions not available');
+            Logger.error(this, 'xZoom/yZoom functions not available');
             return null;
         }
 

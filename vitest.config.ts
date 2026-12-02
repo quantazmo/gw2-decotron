@@ -5,6 +5,7 @@ export default mergeConfig(viteConfig, defineConfig({
     test: {
         environment: 'jsdom',
         include: ['tests/**/*.test.ts', 'tests/**/*.test.js'],
+        setupFiles: ['./vitest.setup.ts'],
         globals: true,
         reporters: ['verbose'],
         coverage: {
