@@ -116,6 +116,22 @@ test.describe('URL parameter: ?layout=<url>', () => {
             .toHaveAttribute('transform', 'rotate(180 12 12)');
     });
 
+    test('loads the mock Test map from the samples directory', async ({ page }) => {
+        const failedResponses = [];
+        page.on('response', response => {
+            if (response.status() >= 400) failedResponses.push(`${response.status()} ${response.url()}`);
+        });
+
+        await page.goto('/?layout=/samples/Test.xml');
+        await page.waitForSelector('body[data-app-ready]', { state: 'attached', timeout: 15_000 });
+
+        await expect(page.locator('#layers-list .layer-item').first()).toBeVisible({ timeout: 15_000 });
+        await expect(page.locator('#welcome-dialog')).toHaveCount(0);
+        const tiles = page.locator('#map-container svg .tiles .tile');
+        await expect(tiles).toHaveCount(4);
+        expect(failedResponses).toEqual([]);
+    });
+
     test('does not error when ?layout= param is absent', async ({ page }) => {
         await page.goto('/');
         await page.waitForSelector('body[data-app-ready]', { state: 'attached', timeout: 15_000 });

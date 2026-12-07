@@ -38,14 +38,29 @@ const { MapViewer } = await import('../../../src/ui/components/MapViewer.js');
 import { MapType } from '../../../src/domain/MapType.js';
 
 function makeSvg() {
-    return document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const container = document.createElement('div');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    container.appendChild(svg);
+    return svg;
 }
 
 function makeZoomStore() {
     const listeners = [];
+    let scaleX = 1;
+    let scaleY = 1;
     return {
         onChange: (cb) => listeners.push(cb),
+        getXZoom: () => (value) => value * scaleX,
+        getYZoom: () => (value) => 200 - value * scaleY,
+        getXZoomBase: () => (value) => value,
+        getYZoomBase: () => (value) => 200 - value,
+        getTransform: () => ({ scaleX: 1, scaleY: 1, translateX: 0, translateY: 0 }),
         _trigger: (data) => listeners.forEach(cb => cb(data)),
+        _setScale: (x, y) => {
+            scaleX = x;
+            scaleY = y;
+            listeners.forEach(cb => cb({}));
+        },
     };
 }
 
@@ -94,6 +109,54 @@ describe('MapViewer', () => {
     });
 
     describe('tile rendering optimisation', () => {
+        it('keeps raster tile seam overdraw to one physical pixel across zoom levels', () => {
+            const svg = makeSvg();
+            const zoomStore = makeZoomStore();
+            const viewer = new MapViewer(svg, zoomStore, makeAppStore(), makeSelectionStore());
+
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+
+            const rasterMap = {
+                id: 1,
+                tiles: [{ url: 'https://example.com/tile.png', mapCoords: { x: 10, y: 20 }, tileSize: 100 }],
+                boundary: null,
+            };
+            let scaleX = 1;
+            let scaleY = 1;
+            window.xZoom = (x) => x * scaleX;
+            window.yZoom = (y) => 200 - y * scaleY;
+            viewer.render({ map: rasterMap, layers: [] });
+
+            const rasterTile = svg.parentElement?.querySelector('img.raster-tile') as HTMLImageElement | null;
+            expect(rasterTile?.style.left).toBe('9.75px');
+            expect(rasterTile?.style.top).toBe('79.75px');
+            expect(rasterTile?.style.width).toBe('100.5px');
+            expect(rasterTile?.style.height).toBe('100.5px');
+
+            scaleX = 30;
+            scaleY = 30;
+            zoomStore._setScale(30, 30);
+            expect(parseFloat(rasterTile!.style.left)).toBeCloseTo(10 * 30 - 0.25);
+            expect(parseFloat(rasterTile!.style.width)).toBeCloseTo(100 * 30 + 0.5);
+
+            const mockMap = {
+                id: 0,
+                tiles: [{ url: 'mock://tile', mapCoords: { x: 10, y: 20 }, tileSize: 100 }],
+                boundary: null,
+            };
+            scaleX = 1;
+            scaleY = 1;
+            zoomStore._setScale(1, 1);
+            viewer.render({ map: mockMap, layers: [] });
+
+            const mockTile = svg.parentElement?.querySelector('img.raster-tile') as HTMLImageElement | null;
+            expect(mockTile?.style.left).toBe('9.75px');
+            expect(mockTile?.style.top).toBe('79.75px');
+            expect(mockTile?.style.width).toBe('100.5px');
+            expect(mockTile?.style.height).toBe('100.5px');
+            expect(svg.parentElement?.querySelector('.raster-tile-layer')?.getAttribute('style')).toContain('opacity: 0.5');
+        });
+
         it('renders tile images on the first state update', () => {
             const svg = makeSvg();
             const viewer = new MapViewer(svg, makeZoomStore(), makeAppStore(), makeSelectionStore());
@@ -101,9 +164,9 @@ describe('MapViewer', () => {
             const map = makeMap(1);
             viewer.render({ map, layers: [] });
 
-            const tileImages = viewer.tileGroup.querySelectorAll('image');
+            const tileImages = svg.parentElement?.querySelectorAll('img.raster-tile') ?? [];
             expect(tileImages).toHaveLength(1);
-            expect(tileImages[0].getAttribute('href')).toBe('https://example.com/tile-1.png');
+            expect((tileImages[0] as HTMLImageElement).getAttribute('src')).toBe('https://example.com/tile-1.png');
         });
 
         it('does NOT recreate tile images when only layers change (same map id)', () => {
@@ -114,17 +177,17 @@ describe('MapViewer', () => {
             viewer.render({ map, layers: [] });
 
             // Grab a reference to the first tile image
-            const firstRenderImage = viewer.tileGroup.querySelector('image');
-            const originalHref = firstRenderImage.getAttribute('href');
+            const firstRenderImage = svg.parentElement?.querySelector('img.raster-tile') as HTMLImageElement;
+            const originalHref = firstRenderImage.getAttribute('src');
 
             // Trigger a layer-only state change (same map object)
             const newLayer = { id: 'layer-new', isVisible: true, decorations: [] };
             viewer.render({ map, layers: [newLayer] });
 
             // The same image element should still be present (not recreated)
-            const afterRenderImage = viewer.tileGroup.querySelector('image');
+            const afterRenderImage = svg.parentElement?.querySelector('img.raster-tile');
             expect(afterRenderImage).toBe(firstRenderImage);
-            expect(afterRenderImage.getAttribute('href')).toBe(originalHref);
+            expect(afterRenderImage?.getAttribute('src')).toBe(originalHref);
         });
 
         it('does NOT recreate tile images when layer visibility is toggled (same map id)', () => {
@@ -135,13 +198,13 @@ describe('MapViewer', () => {
             const layer = { id: 'layer-1', isVisible: true, decorations: [] };
             viewer.render({ map, layers: [layer] });
 
-            const originalImage = viewer.tileGroup.querySelector('image');
+            const originalImage = svg.parentElement?.querySelector('img.raster-tile');
 
             // Toggle visibility
             const hiddenLayer = { id: 'layer-1', isVisible: false, decorations: [] };
             viewer.render({ map, layers: [hiddenLayer] });
 
-            expect(viewer.tileGroup.querySelector('image')).toBe(originalImage);
+            expect(svg.parentElement?.querySelector('img.raster-tile')).toBe(originalImage);
         });
 
         it('recreates tile images when the map changes', () => {
@@ -150,14 +213,14 @@ describe('MapViewer', () => {
 
             const map1 = makeMap(1);
             viewer.render({ map: map1, layers: [] });
-            const firstImage = viewer.tileGroup.querySelector('image');
+            const firstImage = svg.parentElement?.querySelector('img.raster-tile');
 
             const map2 = makeMap(2);
             viewer.render({ map: map2, layers: [] });
-            const secondImage = viewer.tileGroup.querySelector('image');
+            const secondImage = svg.parentElement?.querySelector('img.raster-tile');
 
             expect(secondImage).not.toBe(firstImage);
-            expect(secondImage.getAttribute('href')).toBe('https://example.com/tile-2.png');
+            expect(secondImage?.getAttribute('src')).toBe('https://example.com/tile-2.png');
         });
 
         it('clears tiles when map is removed', () => {
@@ -165,10 +228,10 @@ describe('MapViewer', () => {
             const viewer = new MapViewer(svg, makeZoomStore(), makeAppStore(), makeSelectionStore());
 
             viewer.render({ map: makeMap(1), layers: [] });
-            expect(viewer.tileGroup.querySelectorAll('image')).toHaveLength(1);
+            expect(svg.parentElement?.querySelectorAll('img.raster-tile')).toHaveLength(1);
 
             viewer.render({ map: null, layers: [] });
-            expect(viewer.tileGroup.querySelectorAll('image')).toHaveLength(0);
+            expect(svg.parentElement?.querySelectorAll('img.raster-tile')).toHaveLength(0);
         });
     });
 

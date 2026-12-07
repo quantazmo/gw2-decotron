@@ -34,6 +34,25 @@ describe('Gw2MapRepository', () => {
     });
 
     describe('loadById', () => {
+        it('should load the mock map id without calling the GW2 API', async () => {
+            const result = await repository.loadById(0);
+
+            expect(result).toBeInstanceOf(GW2Map);
+            expect(result.id).toBe(0);
+            expect(result.name).toBe('Mock Map');
+            expect(result.rect).toEqual({
+                min: { x: 0, y: 0 },
+                max: { x: 100, y: 100 },
+                width: 100,
+                height: 100
+            });
+            expect(result.tiles).toHaveLength(4);
+            expect(result.tiles.every((tile) => tile.url?.startsWith('data:image/svg+xml'))).toBe(true);
+            expect(result.tiles.every((tile) => decodeURIComponent(tile.url!.split(',')[1]).includes('fill="#000000"'))).toBe(true);
+            expect(mockApiAdapter.getMap).not.toHaveBeenCalled();
+            expect(mockCacheAdapter.get).not.toHaveBeenCalled();
+        });
+
         it('should return GW2Map from API when not cached', async () => {
             const mockMapData = {
                 id: 38,

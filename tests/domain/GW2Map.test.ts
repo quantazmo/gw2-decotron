@@ -31,7 +31,11 @@ describe('GW2Map', () => {
             expect(() => new GW2Map(runtimeInput<number>('bad'), 'Map', 1)).toThrow();
         });
 
-        test('throws for negative id', () => {
+        test('allows the mock map id', () => {
+            expect(() => new GW2Map(0, 'Mock Map', 1)).not.toThrow();
+        });
+
+        test('throws for negative ids', () => {
             expect(() => new GW2Map(-1, 'Map', 1)).toThrow();
         });
 

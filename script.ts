@@ -176,8 +176,7 @@ function getMap() {
  * @returns {boolean} True if a map is loaded
  */
 function isMapLoaded() {
-    const currentMap = getMap();
-    return currentMap && currentMap.id !== 0;
+    return getMap() !== null;
 }
 
 // ============================================================================

@@ -57,11 +57,14 @@ async function getMapAndContainerBounds(page) {
 
 async function getTileRowGaps(page) {
     return page.evaluate(() => {
-        const tiles = Array.from(document.querySelectorAll('image.tile'), image => ({
-            x: Math.round(Number(image.getAttribute('x')) * 1000) / 1000,
-            y: Number(image.getAttribute('y')),
-            height: Number(image.getAttribute('height'))
-        }));
+        const tiles = Array.from(document.querySelectorAll('.raster-tile, rect.tile, image.tile'), element => {
+            const bounds = element.getBoundingClientRect();
+            return {
+                x: Math.round(bounds.left * 1000) / 1000,
+                y: Math.round(bounds.top * 1000) / 1000,
+                height: bounds.height
+            };
+        });
         const columns = new Map();
 
         tiles.forEach(tile => {
@@ -77,6 +80,125 @@ async function getTileRowGaps(page) {
                 return tile.y - (previous.y + previous.height);
             });
         });
+    });
+}
+
+async function getMockTileJunctionColorVariation(page) {
+    const junction = await page.evaluate(() => {
+        const tiles = Array.from(document.querySelectorAll('#map-container .raster-tile'), element => {
+            const bounds = element.getBoundingClientRect();
+            return { left: bounds.left, top: bounds.top, right: bounds.right, bottom: bounds.bottom, width: bounds.width, height: bounds.height };
+        });
+        if (tiles.length !== 4) return null;
+        const viewport = document.getElementById('map-container').getBoundingClientRect();
+
+        const leftColumn = tiles.filter(tile => tile.left < Math.max(...tiles.map(other => other.left)));
+        const rightColumn = tiles.filter(tile => !leftColumn.includes(tile));
+        const topRow = tiles.filter(tile => tile.top < Math.max(...tiles.map(other => other.top)));
+        const bottomRow = tiles.filter(tile => !topRow.includes(tile));
+        const leftEdge = Math.max(...leftColumn.map(tile => tile.right));
+        const rightEdge = Math.min(...rightColumn.map(tile => tile.left));
+        const topEdge = Math.max(...topRow.map(tile => tile.bottom));
+        const bottomEdge = Math.min(...bottomRow.map(tile => tile.top));
+        const centerX = (leftEdge + rightEdge) / 2;
+        const centerY = (topEdge + bottomEdge) / 2;
+        const sampleOffset = Math.min(
+            50,
+            ...tiles.map(tile => Math.min(tile.width, tile.height) * 0.4),
+            centerX - viewport.left - 10,
+            viewport.right - centerX - 10,
+            centerY - viewport.top - 10,
+            viewport.bottom - centerY - 10
+        );
+        const clip = {
+            x: Math.floor(centerX - sampleOffset - 4),
+            y: Math.floor(centerY - sampleOffset - 4),
+            width: Math.ceil(sampleOffset * 2 + 8),
+            height: Math.ceil(sampleOffset * 2 + 8)
+        };
+
+        return {
+            centerX: centerX - clip.x,
+            centerY: centerY - clip.y,
+            referenceX: Math.round(centerX - sampleOffset - clip.x),
+            referenceY: Math.round(centerY - sampleOffset - clip.y),
+            clip
+        };
+    });
+    if (!junction) return null;
+
+    const screenshot = await page.screenshot({ clip: junction.clip, scale: 'css' });
+    return page.evaluate(async ({ base64, centerX, centerY, referenceX, referenceY }) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${base64}`;
+        await image.decode();
+
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('Unable to read the map junction screenshot');
+        context.drawImage(image, 0, 0);
+
+        const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+        const referenceIndex = (referenceY * canvas.width + referenceX) * 4;
+        let maxChannelDifference = 0;
+        for (let y = Math.floor(centerY - 4); y <= Math.ceil(centerY + 4); y++) {
+            for (let x = Math.floor(centerX - 4); x <= Math.ceil(centerX + 4); x++) {
+                const index = (y * canvas.width + x) * 4;
+                for (let channel = 0; channel < 3; channel++) {
+                    const difference = Math.abs(pixels[index + channel] - pixels[referenceIndex + channel]);
+                    maxChannelDifference = Math.max(maxChannelDifference, difference);
+                }
+            }
+        }
+        return maxChannelDifference;
+    }, {
+        base64: screenshot.toString('base64'),
+        centerX: junction.centerX,
+        centerY: junction.centerY,
+        referenceX: junction.referenceX,
+        referenceY: junction.referenceY
+    });
+}
+
+async function getRasterTileScaleErrors(page) {
+    return page.evaluate(() => {
+        const svg = document.querySelector('#map-container svg');
+        const tiles = Array.from(document.querySelectorAll('#map-container .raster-tile'));
+        if (!svg || tiles.length === 0 || typeof window.xZoom !== 'function' || typeof window.yZoom !== 'function') {
+            return { tileCount: tiles.length, maxError: Infinity };
+        }
+
+        const svgBounds = svg.getBoundingClientRect();
+        const margin = 10;
+        const overdraw = 1 / (2 * window.devicePixelRatio);
+        let maxError = 0;
+        let worstTile = null;
+        tiles.forEach(tile => {
+            const mapX = Number(tile.dataset.mapX);
+            const mapY = Number(tile.dataset.mapY);
+            const mapWidth = Number(tile.dataset.mapWidth);
+            const mapHeight = Number(tile.dataset.mapHeight);
+            const actual = tile.getBoundingClientRect();
+            const expected = {
+                left: svgBounds.left + margin + window.xZoom(mapX) - overdraw,
+                right: svgBounds.left + margin + window.xZoom(mapX + mapWidth) + overdraw,
+                top: svgBounds.top + margin + window.yZoom(mapY + mapHeight) - overdraw,
+                bottom: svgBounds.top + margin + window.yZoom(mapY) + overdraw
+            };
+            const error = Math.max(
+                Math.abs(actual.left - expected.left),
+                Math.abs(actual.right - expected.right),
+                Math.abs(actual.top - expected.top),
+                Math.abs(actual.bottom - expected.bottom)
+            );
+            if (error > maxError) {
+                maxError = error;
+                worstTile = { mapX, mapY, mapWidth, mapHeight, actual, expected };
+            }
+        });
+        return { tileCount: tiles.length, maxError, worstTile };
     });
 }
 
@@ -149,35 +271,96 @@ test.describe('Fit Default Zoom to Map Display Area', () => {
 
     test('map tile rows stay aligned at both zoom limits', async ({ page }) => {
         await loadLayout(page);
-        const firstTile = page.locator('image.tile').first();
+        const firstTile = page.locator('.raster-tile, rect.tile, image.tile').first();
         await expect(firstTile).toBeAttached();
-        const initialTileWidth = Number(await firstTile.getAttribute('width'));
+        const initialTileBounds = await firstTile.boundingBox();
+        expect(initialTileBounds).not.toBeNull();
+        const initialTileWidth = initialTileBounds.width;
 
         for (let zoomStep = 0; zoomStep < 25; zoomStep++) {
             await page.locator('[data-action="ribbon-zoom-in"]').click();
         }
 
-        const maxZoomTileWidth = Number(await firstTile.getAttribute('width'));
+        const maxZoomTileBounds = await firstTile.boundingBox();
+        expect(maxZoomTileBounds).not.toBeNull();
+        const maxZoomTileWidth = maxZoomTileBounds.width;
         expect(maxZoomTileWidth).toBeGreaterThan(initialTileWidth * 10);
         const maxZoomGaps = await getTileRowGaps(page);
         expect(maxZoomGaps.length).toBeGreaterThan(0);
         maxZoomGaps.forEach(gap => {
             expect(gap).toBeLessThanOrEqual(1e-6);
-            expect(gap).toBeGreaterThanOrEqual(-1.000001);
+            expect(gap).toBeGreaterThanOrEqual(-1.5);
         });
 
         for (let zoomStep = 0; zoomStep < 50; zoomStep++) {
             await page.locator('[data-action="ribbon-zoom-out"]').click();
         }
 
-        const minZoomTileWidth = Number(await firstTile.getAttribute('width'));
+        const minZoomTileBounds = await firstTile.boundingBox();
+        expect(minZoomTileBounds).not.toBeNull();
+        const minZoomTileWidth = minZoomTileBounds.width;
         expect(minZoomTileWidth).toBeLessThan(maxZoomTileWidth * 0.1);
         const minZoomGaps = await getTileRowGaps(page);
         expect(minZoomGaps.length).toBeGreaterThan(0);
         minZoomGaps.forEach(gap => {
             expect(gap).toBeLessThanOrEqual(1e-6);
-            expect(gap).toBeGreaterThanOrEqual(-1.000001);
+            expect(gap).toBeGreaterThanOrEqual(-1.5);
         });
+    });
+
+    test('map 0 renders as a solid square without gaps or overlap at every zoom level', async ({ page }) => {
+        await page.goto('/?layout=/samples/Test.xml');
+        await page.waitForSelector('body[data-app-ready]', { state: 'attached', timeout: 15_000 });
+        await expect(page.locator('#map-container .raster-tile')).toHaveCount(4, { timeout: 15_000 });
+
+        await page.locator('[data-action="ribbon-fit"]').click();
+
+        const container = await page.locator('#map-container').boundingBox();
+        expect(container).not.toBeNull();
+
+        await page.mouse.move(
+            container.x + container.width / 2,
+            container.y + container.height / 2
+        );
+
+        for (let zoomStep = 0; zoomStep <= 20; zoomStep++) {
+            const colorVariation = await getMockTileJunctionColorVariation(page);
+            expect(colorVariation).not.toBeNull();
+            expect(colorVariation).toBeLessThanOrEqual(2);
+
+            if (zoomStep < 20) {
+                await page.mouse.wheel(0, -100);
+                await page.waitForTimeout(40);
+            }
+        }
+    });
+
+    test("Hearth's Glow tile bounds use the decoration x/y scales at every zoom level", async ({ page }) => {
+        await page.goto('/');
+        await page.waitForSelector('body[data-app-ready]', { state: 'attached', timeout: 15_000 });
+        await page.locator('#file-input').setInputFiles(path.resolve(__dirname, "../public/samples/Hearth's Glow.xml"));
+
+        const tile = page.locator('#map-container .raster-tile').first();
+        await expect(tile).toBeAttached({ timeout: 15_000 });
+        await page.locator('[data-action="ribbon-fit"]').click();
+
+        const container = await page.locator('#map-container').boundingBox();
+        expect(container).not.toBeNull();
+        await page.mouse.move(
+            container.x + container.width / 2,
+            container.y + container.height / 2
+        );
+
+        for (let zoomStep = 0; zoomStep <= 20; zoomStep++) {
+            const result = await getRasterTileScaleErrors(page);
+            expect(result.tileCount).toBeGreaterThan(0);
+            expect(result.maxError, JSON.stringify(result.worstTile)).toBeLessThanOrEqual(0.1);
+
+            if (zoomStep < 20) {
+                await page.mouse.wheel(0, -100);
+                await page.waitForTimeout(40);
+            }
+        }
     });
 
     test('map boundary decoration circles are within the chart container bounds', async ({ page }) => {

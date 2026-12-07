@@ -31,6 +31,11 @@ interface MapViewerState {
 
 interface ZoomStoreLike {
     onChange?: (listener: (data: unknown) => void) => unknown;
+    getXZoom?: () => LinearScaleLike | null;
+    getYZoom?: () => LinearScaleLike | null;
+    getXZoomBase?: () => LinearScaleLike | null;
+    getYZoomBase?: () => LinearScaleLike | null;
+    getTransform?: () => { scaleX: number; scaleY: number; translateX: number; translateY: number };
 }
 
 interface LinearScaleLike {
@@ -105,9 +110,15 @@ interface MapViewerLayer {
     getAllDecorations?: () => Decoration[];
 }
 
-const TILE_EDGE_OVERDRAW = 0.5;
 const NEW_LAYER_TARGET_ID = '__new__';
 const DECORATION_ICON_SIZE = 24;
+
+function getRasterTileOverdraw(): number {
+    const pixelRatio = typeof window.devicePixelRatio === 'number' && window.devicePixelRatio > 0
+        ? window.devicePixelRatio
+        : 1;
+    return 1 / pixelRatio;
+}
 const DECORATION_ICON_FRAME_PADDING = 3;
 
 class MapViewer {
@@ -117,6 +128,7 @@ class MapViewer {
     private selectionStore: SelectionStoreLike | null;
     private appService: AppServiceLike | null;
     private tileGroup!: SVGGElement;
+    private rasterTileLayer: HTMLDivElement | null = null;
     private boundaryGroup!: SVGGElement;
     private layersGroup!: SVGGElement;
     private decorationsGroup!: SVGGElement;
@@ -199,6 +211,8 @@ class MapViewer {
     initialize(): void {
         // Create viewBox and ensure SVG is set up properly
         this.svgElement.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+        this.svgElement.style.position = 'relative';
+        this.svgElement.style.zIndex = '2';
 
         // Find the existing transformed group (created by legacy code) or select first group
         // This ensures MapViewer uses the same coordinate space as legacy rendering
@@ -220,6 +234,26 @@ class MapViewer {
         this.decorationsGroup = renderHelpers.createGroup({ className: 'decorations' });
         this._moveCopyPreviewGroup = renderHelpers.createGroup({ className: 'move-copy-previews' });
         this._extendPatternPreviewGroup = renderHelpers.createGroup({ className: 'extend-pattern-previews' });
+
+        // Raster tiles live in an HTML/CSS tile pane so Leaflet-style shared transforms
+        // prevent each tile from being independently rasterized at zoomed boundaries.
+        const chartContainer = this.svgElement.parentElement;
+        if (chartContainer) {
+            this.rasterTileLayer = chartContainer.querySelector<HTMLDivElement>('.raster-tile-layer');
+            if (!this.rasterTileLayer) {
+                this.rasterTileLayer = document.createElement('div');
+                this.rasterTileLayer.className = 'raster-tile-layer';
+                this.rasterTileLayer.style.position = 'absolute';
+                this.rasterTileLayer.style.left = '10px';
+                this.rasterTileLayer.style.top = '10px';
+                this.rasterTileLayer.style.width = '0';
+                this.rasterTileLayer.style.height = '0';
+                this.rasterTileLayer.style.pointerEvents = 'none';
+                this.rasterTileLayer.style.transformOrigin = '0 0';
+                this.rasterTileLayer.style.zIndex = '1';
+                chartContainer.insertBefore(this.rasterTileLayer, this.svgElement);
+            }
+        }
 
         // Append to the container group instead of directly to SVG
         containerGroup.appendChild(this.tileGroup);
@@ -312,15 +346,72 @@ class MapViewer {
         this._renderExtendPatternPreview();
     }
 
+    private renderRasterTilePane(map: GW2Map): void {
+        if (!this.rasterTileLayer) return;
+
+        map.tiles.forEach(tile => {
+            if (!tile.mapCoords || tile.tileSize === undefined || !tile.url) return;
+
+            const tileWidth = tile.tileSizeX ?? tile.tileSize;
+            const tileHeight = tile.tileSizeY ?? tile.tileSize;
+
+            const image = document.createElement('img');
+            image.src = tile.url;
+            image.draggable = false;
+            image.className = 'raster-tile';
+            image.style.position = 'absolute';
+            image.dataset.mapX = String(tile.mapCoords.x);
+            image.dataset.mapY = String(tile.mapCoords.y);
+            image.dataset.mapWidth = String(tileWidth);
+            image.dataset.mapHeight = String(tileHeight);
+            image.style.maxWidth = 'none';
+            image.style.maxHeight = 'none';
+            image.style.userSelect = 'none';
+            this.rasterTileLayer?.appendChild(image);
+        });
+    }
+
+    private updateRasterTilePositions(): void {
+        if (!this.rasterTileLayer) return;
+
+        const xZoom = window.xZoom;
+        const yZoom = window.yZoom;
+        if (typeof xZoom !== 'function' || typeof yZoom !== 'function') return;
+
+        const overdraw = getRasterTileOverdraw() / 2;
+        this.rasterTileLayer.querySelectorAll<HTMLImageElement>('.raster-tile[data-map-x]').forEach(image => {
+            const mapX = Number(image.dataset.mapX);
+            const mapY = Number(image.dataset.mapY);
+            const mapWidth = Number(image.dataset.mapWidth);
+            const mapHeight = Number(image.dataset.mapHeight);
+            const left = xZoom(mapX);
+            const right = xZoom(mapX + mapWidth);
+            const top = yZoom(mapY + mapHeight);
+            const bottom = yZoom(mapY);
+
+            image.style.left = `${Math.min(left, right) - overdraw}px`;
+            image.style.top = `${Math.min(top, bottom) - overdraw}px`;
+            image.style.width = `${Math.abs(right - left) + overdraw * 2}px`;
+            image.style.height = `${Math.abs(bottom - top) + overdraw * 2}px`;
+        });
+    }
+
     /**
      * Render map tiles
      * @param {GW2Map} map - The map to render
      */
     renderMap(map: GW2Map): void {
         domHelpers.empty(this.tileGroup);
+        if (this.rasterTileLayer) {
+            domHelpers.empty(this.rasterTileLayer);
+        }
 
         if (!map.tiles || !Array.isArray(map.tiles)) {
             return;
+        }
+
+        if (this.rasterTileLayer) {
+            this.rasterTileLayer.style.opacity = map.id === 0 ? '0.5' : '1';
         }
 
         // Use global xZoom/yZoom functions for coordinate transformation
@@ -331,28 +422,8 @@ class MapViewer {
             return;
         }
 
-        map.tiles.forEach(tile => {
-            if (!tile.mapCoords || tile.tileSize === undefined || !tile.url) return;
-            const tileWidth = tile.tileSizeX ?? tile.tileSize;
-            const tileHeight = tile.tileSizeY ?? tile.tileSize;
-            // Create SVG image element for tile
-            const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
-
-            // Convert world coordinates to screen coordinates
-            const x1 = xZoom(tile.mapCoords.x);
-            const x2 = xZoom(tile.mapCoords.x + tileWidth);
-            const y1 = yZoom(tile.mapCoords.y + tileHeight);
-            const y2 = yZoom(tile.mapCoords.y);
-            image.setAttribute('href', tile.url);
-            image.setAttribute('x', String(x1 - TILE_EDGE_OVERDRAW));
-            image.setAttribute('y', String(y1 - TILE_EDGE_OVERDRAW));
-            image.setAttribute('width', String(x2 - x1 + TILE_EDGE_OVERDRAW * 2));
-            image.setAttribute('height', String(y2 - y1 + TILE_EDGE_OVERDRAW * 2));
-            image.setAttribute('class', 'tile');
-            image.setAttribute('preserveAspectRatio', 'none');
-
-            this.tileGroup.appendChild(image);
-        });
+        this.renderRasterTilePane(map);
+        this.updateRasterTilePositions();
     }
 
     /**
@@ -580,32 +651,7 @@ class MapViewer {
      * @param {GW2Map} map - The map with tile data
      */
     updateTilePositions(map: GW2Map): void {
-        if (!map.tiles || !Array.isArray(map.tiles)) {
-            return;
-        }
-
-        const xZoom = window.xZoom;
-        const yZoom = window.yZoom;
-        if (!xZoom || !yZoom) return;
-
-        const tileImages = this.tileGroup.querySelectorAll('image');
-
-        map.tiles.forEach((tile, index) => {
-            if (!tile.mapCoords || tile.tileSize === undefined) return;
-            if (tileImages[index]) {
-                const tileWidth = tile.tileSizeX ?? tile.tileSize;
-                const tileHeight = tile.tileSizeY ?? tile.tileSize;
-                const x1 = xZoom(tile.mapCoords.x);
-                const x2 = xZoom(tile.mapCoords.x + tileWidth);
-                const y1 = yZoom(tile.mapCoords.y + tileHeight);
-                const y2 = yZoom(tile.mapCoords.y);
-
-                tileImages[index].setAttribute('x', String(x1 - TILE_EDGE_OVERDRAW));
-                tileImages[index].setAttribute('y', String(y1 - TILE_EDGE_OVERDRAW));
-                tileImages[index].setAttribute('width', String(x2 - x1 + TILE_EDGE_OVERDRAW * 2));
-                tileImages[index].setAttribute('height', String(y2 - y1 + TILE_EDGE_OVERDRAW * 2));
-            }
-        });
+        this.updateRasterTilePositions();
     }
 
     /**
@@ -687,6 +733,7 @@ class MapViewer {
     clear(): void {
         this._restoreExtendPatternSource();
         domHelpers.empty(this.tileGroup);
+        if (this.rasterTileLayer) domHelpers.empty(this.rasterTileLayer);
         domHelpers.empty(this.boundaryGroup);
         domHelpers.empty(this.layersGroup);
         domHelpers.empty(this.decorationsGroup);
