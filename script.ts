@@ -9,6 +9,15 @@ import { ToolPanel } from './src/ui/components/ToolPanel';
 import { FileDropZone } from './src/ui/components/FileDropZone';
 import { DecorationDisplayMode, UserSettings } from './src/domain/storage/UserSettings.js';
 import { Logger } from './src/application/Logger.js';
+import {
+    getArcPoint,
+    getExtendedArcPoint,
+    getArcSweep,
+    getDefaultArcCenter,
+    inferArcCenter,
+    normalizeAngle,
+    sampleArcPoints
+} from './src/domain/ArcPatternService.js';
 
 type AppContextLike = {
     appStore: { getState: () => any; subscribe: (listener: (state: any) => void) => void; dispatch: (action: string, payload?: any) => void };
@@ -203,6 +212,7 @@ let globalZoomHandler: {
     getTransform: () => { k: number; x: number; y: number };
     setTransform: (transform: ZoomTransform) => void;
     setInteractionsEnabled: (enabled: boolean) => void;
+    setZoomEnabled: (enabled: boolean) => void;
     zoomIn: (centerX?: number, centerY?: number) => void;
     zoomOut: (centerX?: number, centerY?: number) => void;
     fitArea: (area: { min: { x: number; y: number }; width: number; height: number }, viewport?: { width: number; height: number }, padding?: number) => void;
@@ -1202,6 +1212,25 @@ document.addEventListener('DOMContentLoaded', function () {
             swapDirection: boolean;
             start: ExtendPatternValues;
             step: ExtendPatternValues;
+            center: { x: number; y: number; z: number };
+        };
+        type FillPatternOptions = {
+            count: number;
+            method: string;
+            center: { x: number; y: number; z: number };
+        };
+        let extendPatternOptions: ExtendPatternOptions | null = null;
+        let fillPatternOptions: FillPatternOptions | null = null;
+        const getPatternCenter = (start: ExtendPatternValues, end: ExtendPatternValues) => {
+            const inferred = inferArcCenter(
+                start.position,
+                end.position,
+                -(end.rotation.z - start.rotation.z)
+            ) ?? getDefaultArcCenter(start.position, end.position);
+            return {
+                ...inferred,
+                z: (start.position.z + end.position.z) / 2
+            };
         };
         const getSelectedPattern = () => {
             if (!appContext) return null;
@@ -1229,17 +1258,45 @@ document.addEventListener('DOMContentLoaded', function () {
         const buildExtendPatternCopies = (options: ExtendPatternOptions) => {
             const selected = getSelectedPattern();
             if (!selected) return null;
+            if (options.method === 'arc' && selected.length !== 2) return null;
             const source = selected.length === 2 && options.swapDirection ? selected[0] : selected[selected.length - 1];
             const targetLayer = source.layer;
+            const getPosition = (step: number) => {
+                if (options.method !== 'arc') {
+                    return {
+                        x: options.start.position.x + options.step.position.x * step,
+                        y: options.start.position.y + options.step.position.y * step
+                    };
+                }
+                const start = options.start.position;
+                const next = {
+                    x: start.x + options.step.position.x,
+                    y: start.y + options.step.position.y
+                };
+                const startRadius = Math.hypot(start.x - options.center.x, start.y - options.center.y);
+                if (startRadius < 1e-6) {
+                    return {
+                        x: start.x + options.step.position.x * step,
+                        y: start.y + options.step.position.y * step
+                    };
+                }
+                return getExtendedArcPoint(
+                    start,
+                    next,
+                    options.center,
+                    normalizeAngle(-options.step.rotation.z),
+                    step
+                );
+            };
             const copies = Array.from({ length: options.count }, (_, index) => {
                 const step = selected.length + index;
+                const position = getPosition(step);
                 return {
                     decorationId: source.decoration.uid,
                     name: source.decoration.name,
                     color: targetLayer.color,
                     position: {
-                        x: options.start.position.x + options.step.position.x * step,
-                        y: options.start.position.y + options.step.position.y * step,
+                        ...position,
                         z: options.start.position.z + options.step.position.z * step
                     },
                     rotation: options.start.rotation.y + options.step.rotation.y * step,
@@ -1247,7 +1304,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     rotZ: options.start.rotation.z + options.step.rotation.z * step
                 };
             });
-            return { selected, targetLayer, copies };
+            return { selected, targetLayer, copies, getPosition };
         };
         const fitPatternToScreen = (worldPoints: Array<{ x: number; y: number }>) => {
             if (!globalZoomHandler || !xZoomBase || !yZoomBase) return;
@@ -1257,8 +1314,8 @@ document.addEventListener('DOMContentLoaded', function () {
             })).filter(point => Number.isFinite(point.x) && Number.isFinite(point.y));
             globalZoomHandler.fitPoints(points, getChartContainerDimensions());
         };
-        const updateExtendPatternPreview = (options: ExtendPatternOptions) => {
-            if (!globalZoomHandler || !xZoomBase || !yZoomBase || options.method && options.method !== 'linear') return;
+        const updateExtendPatternPreview = (options: ExtendPatternOptions, fitToScreen = true) => {
+            if (!globalZoomHandler || !xZoomBase || !yZoomBase || !['linear', 'arc'].includes(options.method)) return;
             const pattern = buildExtendPatternCopies(options);
             if (!pattern) {
                 mapViewer?.setExtendPatternPreview([]);
@@ -1271,35 +1328,55 @@ document.addEventListener('DOMContentLoaded', function () {
                 color: copy.color,
                 position: copy.position
             }));
-            if (pattern.selected.length === 2) {
+            if (options.method === 'linear' && pattern.selected.length === 2) {
                 const movingSeed = options.swapDirection ? pattern.selected[0] : pattern.selected[1];
+                const movedPosition = pattern.getPosition(1);
                 previews.unshift({
                     uid: 'extend-pattern-moved-seed-preview',
                     name: movingSeed.decoration.name,
                     color: movingSeed.layer.color,
                     sourceDecorationId: movingSeed.decoration.uid,
                     position: {
-                        x: options.start.position.x + options.step.position.x,
-                        y: options.start.position.y + options.step.position.y,
+                        ...movedPosition,
                         z: options.start.position.z + options.step.position.z
                     }
                 });
             }
-            const movedSeedPosition = pattern.selected.length === 2 ? {
-                x: options.start.position.x + options.step.position.x,
-                y: options.start.position.y + options.step.position.y
-            } : null;
+            const positions = Array.from({ length: options.count + (pattern.selected.length === 2 ? 2 : 1) }, (_, index) => {
+                const position = pattern.getPosition(index);
+                return { ...position, z: options.start.position.z + options.step.position.z * index };
+            });
+            let guidePoints: Array<{ x: number; y: number }> = positions;
+            const arcRadius = Math.hypot(options.start.position.x - options.center.x, options.start.position.y - options.center.y);
+            if (options.method === 'arc' && arcRadius >= 1e-6 && positions.length > 1) {
+                guidePoints = [];
+                for (let index = 1; index < positions.length; index += 1) {
+                    const segment = sampleArcPoints(
+                        positions[index - 1],
+                        positions[index],
+                        options.center,
+                        normalizeAngle(-options.step.rotation.z)
+                    );
+                    guidePoints.push(...(index === 1 ? segment : segment.slice(1)));
+                }
+            }
             const worldPoints = [
                 ...pattern.selected.map(item => item.decoration.position),
-                ...(movedSeedPosition ? [movedSeedPosition] : []),
-                ...pattern.copies.map(copy => copy.position)
+                ...positions,
+                ...(options.method === 'arc' ? [options.center] : [])
             ];
-            mapViewer?.setExtendPatternPreview(previews, [
-                options.start.position,
-                ...(movedSeedPosition ? [movedSeedPosition] : []),
-                ...pattern.copies.map(copy => copy.position)
-            ]);
-            fitPatternToScreen(worldPoints);
+            mapViewer?.setExtendPatternPreview(
+                previews,
+                guidePoints,
+                options.method === 'arc'
+                    ? {
+                        position: options.center,
+                        eventName: 'extend:pattern-center-dragged',
+                        finishEventName: 'extend:pattern-center-drag-finished'
+                    }
+                    : null
+            );
+            if (fitToScreen) fitPatternToScreen(worldPoints);
         };
 
         appContext.eventBus.subscribe('extend:pattern-start-requested', () => {
@@ -1323,19 +1400,44 @@ document.addEventListener('DOMContentLoaded', function () {
                     z: second ? (second.rotZ ?? 0) - (first.rotZ ?? 0) : 0
                 }
             };
+            const end: ExtendPatternValues = second ? {
+                position: {
+                    x: first.position.x + step.position.x,
+                    y: first.position.y + step.position.y,
+                    z: first.position.z + step.position.z
+                },
+                rotation: {
+                    x: start.rotation.x + step.rotation.x,
+                    y: start.rotation.y + step.rotation.y,
+                    z: start.rotation.z + step.rotation.z
+                }
+            } : start;
+            const center = getPatternCenter(start, end);
             extendPatternPreviousTransform = globalZoomHandler.getTransform();
             extendPatternActive = true;
             globalZoomHandler.setInteractionsEnabled(false);
-            const options: ExtendPatternOptions = { method: 'linear', count: 1, swapDirection: false, start, step };
+            const options: ExtendPatternOptions = { method: 'linear', count: 1, swapDirection: false, start, step, center };
+            extendPatternOptions = options;
             updateExtendPatternPreview(options);
-            appContext.eventBus.publish('extend:pattern-seed-values-changed', { start, step });
+            appContext.eventBus.publish('extend:pattern-seed-values-changed', { start, step, center });
         });
         appContext.eventBus.subscribe<ExtendPatternOptions>('extend:pattern-options-changed', options => {
             if (!extendPatternActive || !Number.isInteger(options?.count) || options.count < 1) return;
+            extendPatternOptions = options;
+            globalZoomHandler?.setZoomEnabled(options.method === 'arc');
             updateExtendPatternPreview(options);
         });
+        appContext.eventBus.subscribe<{ x: number; y: number; z: number }>('extend:pattern-center-dragged', center => {
+            if (!extendPatternActive || !extendPatternOptions) return;
+            extendPatternOptions = { ...extendPatternOptions, center };
+            updateExtendPatternPreview(extendPatternOptions, false);
+            appContext?.eventBus.publish('extend:pattern-center-values-changed', center);
+        });
+        appContext.eventBus.subscribe('extend:pattern-center-drag-finished', () => {
+            if (extendPatternActive && extendPatternOptions) updateExtendPatternPreview(extendPatternOptions);
+        });
         appContext.eventBus.subscribe<ExtendPatternOptions>('extend:pattern-save-requested', async options => {
-            if (!extendPatternActive || !appContext || options?.method !== 'linear' || !Number.isInteger(options?.count) || options.count < 1) return;
+            if (!extendPatternActive || !appContext || !['linear', 'arc'].includes(options?.method) || !Number.isInteger(options?.count) || options.count < 1) return;
             const pattern = buildExtendPatternCopies(options);
             if (!pattern) {
                 appContext.eventBus.publish('extend:pattern-cancel-requested');
@@ -1343,11 +1445,11 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             try {
-                if (pattern.selected.length === 2) {
+                if (options.method === 'linear' && pattern.selected.length === 2) {
                     const movedSeed = pattern.selected[options.swapDirection ? 0 : 1];
+                    const movedPosition = pattern.getPosition(1);
                     const position = {
-                        x: options.start.position.x + options.step.position.x,
-                        y: options.start.position.y + options.step.position.y,
+                        ...movedPosition,
                         z: options.start.position.z + options.step.position.z,
                         rotation: options.start.rotation.y + options.step.rotation.y
                     };
@@ -1374,6 +1476,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 });
                 mapViewer?.setExtendPatternPreview([]);
                 extendPatternActive = false;
+                extendPatternOptions = null;
                 globalZoomHandler?.setInteractionsEnabled(true);
                 extendPatternPreviousTransform = null;
                 appContext.eventBus.publish('extend:pattern-completed');
@@ -1386,6 +1489,7 @@ document.addEventListener('DOMContentLoaded', function () {
         appContext.eventBus.subscribe('extend:pattern-cancel-requested', () => {
             if (!extendPatternActive) return;
             extendPatternActive = false;
+            extendPatternOptions = null;
             mapViewer?.setExtendPatternPreview([]);
             globalZoomHandler?.setInteractionsEnabled(true);
             if (extendPatternPreviousTransform) globalZoomHandler?.setTransform(extendPatternPreviousTransform);
@@ -1400,35 +1504,73 @@ document.addEventListener('DOMContentLoaded', function () {
             });
             const first = toValues(selected[0].decoration);
             const second = toValues(selected[1].decoration);
+            const center = getPatternCenter(first, second);
             fillPatternActive = true;
+            fillPatternOptions = { count: 1, method: 'linear', center };
             globalZoomHandler.setInteractionsEnabled(false);
-            appContext.eventBus.publish('fill:pattern-seed-values-changed', { start: first, end: second });
-            updateFillPatternPreview(1, selected, first, second);
+            appContext.eventBus.publish('fill:pattern-seed-values-changed', { start: first, end: second, center });
+            updateFillPatternPreview(1, selected, first, second, fillPatternOptions);
         });
-        const updateFillPatternPreview = (count: number, selected: Array<{ layer: any; decoration: any }>, start: ExtendPatternValues, end: ExtendPatternValues) => {
+        const updateFillPatternPreview = (
+            count: number,
+            selected: Array<{ layer: any; decoration: any }>,
+            start: ExtendPatternValues,
+            end: ExtendPatternValues,
+            options: FillPatternOptions,
+            fitToScreen = true
+        ) => {
+            const arc = options.method === 'arc';
+            const direction = normalizeAngle(-(end.rotation.z - start.rotation.z));
+            const startRadius = Math.hypot(start.position.x - options.center.x, start.position.y - options.center.y);
+            const endRadius = Math.hypot(end.position.x - options.center.x, end.position.y - options.center.y);
+            const startAngle = Math.atan2(start.position.y - options.center.y, start.position.x - options.center.x);
+            const useArc = arc && startRadius >= 1e-6;
+            const sweep = useArc ? getArcSweep(start.position, end.position, options.center, direction) : 0;
             const copies = Array.from({ length: count }, (_, index) => {
                 const fraction = (index + 1) / (count + 1);
+                const position = useArc
+                    ? getArcPoint(
+                        options.center,
+                        startRadius + (endRadius - startRadius) * fraction,
+                        startAngle + sweep * fraction
+                    )
+                    : {
+                        x: start.position.x + (end.position.x - start.position.x) * fraction,
+                        y: start.position.y + (end.position.y - start.position.y) * fraction
+                    };
                 return {
                     uid: `fill-pattern-preview-${index}`,
                     name: selected[0].decoration.name,
                     color: selected[0].layer.color,
-                    position: {
-                        x: start.position.x + (end.position.x - start.position.x) * fraction,
-                        y: start.position.y + (end.position.y - start.position.y) * fraction
-                    }
+                    position
                 };
             });
-            const guidePoints = [
-                ...selected.map(item => item.decoration.position),
-                ...copies.map(copy => copy.position)
-            ];
-            mapViewer?.setExtendPatternPreview(copies, guidePoints);
-            fitPatternToScreen([
-                ...selected.map(item => item.decoration.position),
-                ...copies.map(copy => copy.position)
-            ]);
+            const guidePoints = useArc
+                ? sampleArcPoints(start.position, end.position, options.center, direction)
+                : [
+                    start.position,
+                    ...copies.map(copy => copy.position),
+                    end.position
+                ];
+            mapViewer?.setExtendPatternPreview(
+                copies,
+                guidePoints,
+                arc ? {
+                    position: options.center,
+                    eventName: 'fill:pattern-center-dragged',
+                    finishEventName: 'fill:pattern-center-drag-finished'
+                } : null
+            );
+            if (fitToScreen) {
+                fitPatternToScreen([
+                    ...selected.map(item => item.decoration.position),
+                    ...copies.map(copy => copy.position),
+                    ...guidePoints,
+                    ...(arc ? [options.center] : [])
+                ]);
+            }
         };
-        const getFillPattern = (count: number) => {
+        const getFillPattern = (count: number, options: FillPatternOptions) => {
             const selected = getSelectedPattern();
             if (!selected || selected.length !== 2) return null;
             const first = selected[0].decoration;
@@ -1441,13 +1583,27 @@ document.addEventListener('DOMContentLoaded', function () {
                 position: { x: second.position.x, y: second.position.y, z: second.position.z ?? 0 },
                 rotation: { x: second.rotX ?? 0, y: second.rotation ?? 0, z: second.rotZ ?? 0 }
             };
+            const direction = normalizeAngle(-(end.rotation.z - start.rotation.z));
+            const startRadius = Math.hypot(start.position.x - options.center.x, start.position.y - options.center.y);
+            const endRadius = Math.hypot(end.position.x - options.center.x, end.position.y - options.center.y);
+            const startAngle = Math.atan2(start.position.y - options.center.y, start.position.x - options.center.x);
+            const sweep = options.method === 'arc'
+                ? getArcSweep(start.position, end.position, options.center, direction)
+                : 0;
             const copies = Array.from({ length: count }, (_, index) => {
                 const fraction = (index + 1) / (count + 1);
+                const arcPosition = options.method === 'arc' && startRadius >= 1e-6
+                    ? getArcPoint(
+                        options.center,
+                        startRadius + (endRadius - startRadius) * fraction,
+                        startAngle + sweep * fraction
+                    )
+                    : null;
                 return {
                     decorationId: first.uid,
                     position: {
-                        x: start.position.x + (end.position.x - start.position.x) * fraction,
-                        y: start.position.y + (end.position.y - start.position.y) * fraction,
+                        x: arcPosition?.x ?? start.position.x + (end.position.x - start.position.x) * fraction,
+                        y: arcPosition?.y ?? start.position.y + (end.position.y - start.position.y) * fraction,
                         z: start.position.z + (end.position.z - start.position.z) * fraction
                     },
                     rotation: start.rotation.y + (end.rotation.y - start.rotation.y) * fraction,
@@ -1457,14 +1613,28 @@ document.addEventListener('DOMContentLoaded', function () {
             });
             return { selected, copies, start, end };
         };
-        appContext.eventBus.subscribe<{ count: number }>('fill:pattern-options-changed', options => {
+        appContext.eventBus.subscribe<FillPatternOptions>('fill:pattern-options-changed', options => {
             if (!fillPatternActive || !Number.isInteger(options?.count) || options.count < 1) return;
-            const pattern = getFillPattern(options.count);
-            if (pattern) updateFillPatternPreview(options.count, pattern.selected, pattern.start, pattern.end);
+            fillPatternOptions = options;
+            globalZoomHandler?.setZoomEnabled(options.method === 'arc');
+            const pattern = getFillPattern(options.count, options);
+            if (pattern) updateFillPatternPreview(options.count, pattern.selected, pattern.start, pattern.end, options);
         });
-        appContext.eventBus.subscribe<{ count: number }>('fill:pattern-save-requested', async options => {
-            if (!fillPatternActive || !appContext || !Number.isInteger(options?.count) || options.count < 1) return;
-            const pattern = getFillPattern(options.count);
+        appContext.eventBus.subscribe<{ x: number; y: number; z: number }>('fill:pattern-center-dragged', center => {
+            if (!fillPatternActive || !fillPatternOptions) return;
+            fillPatternOptions = { ...fillPatternOptions, center };
+            const pattern = getFillPattern(fillPatternOptions.count, fillPatternOptions);
+            if (pattern) updateFillPatternPreview(fillPatternOptions.count, pattern.selected, pattern.start, pattern.end, fillPatternOptions, false);
+            appContext?.eventBus.publish('fill:pattern-center-values-changed', center);
+        });
+        appContext.eventBus.subscribe('fill:pattern-center-drag-finished', () => {
+            if (!fillPatternActive || !fillPatternOptions) return;
+            const pattern = getFillPattern(fillPatternOptions.count, fillPatternOptions);
+            if (pattern) updateFillPatternPreview(fillPatternOptions.count, pattern.selected, pattern.start, pattern.end, fillPatternOptions);
+        });
+        appContext.eventBus.subscribe<FillPatternOptions>('fill:pattern-save-requested', async options => {
+            if (!fillPatternActive || !appContext || !['linear', 'arc'].includes(options?.method) || !Number.isInteger(options?.count) || options.count < 1) return;
+            const pattern = getFillPattern(options.count, options);
             if (!pattern) {
                 appContext.eventBus.publish('fill:pattern-cancel-requested');
                 return;
@@ -1479,6 +1649,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 });
                 mapViewer?.setExtendPatternPreview([]);
                 fillPatternActive = false;
+                fillPatternOptions = null;
                 globalZoomHandler?.setInteractionsEnabled(true);
                 appContext.eventBus.publish('fill:pattern-completed');
             } catch (error) {
@@ -1490,15 +1661,16 @@ document.addEventListener('DOMContentLoaded', function () {
         appContext.eventBus.subscribe('fill:pattern-cancel-requested', () => {
             if (!fillPatternActive) return;
             fillPatternActive = false;
+            fillPatternOptions = null;
             mapViewer?.setExtendPatternPreview([]);
             globalZoomHandler?.setInteractionsEnabled(true);
         });
         appContext.eventBus.subscribe('zoom:in-requested', () => {
-            if (!globalZoomHandler || moveSelectedActive || patternInteractionActive()) return;
+            if (!globalZoomHandler || moveSelectedActive) return;
             globalZoomHandler.zoomIn();
         });
         appContext.eventBus.subscribe('zoom:out-requested', () => {
-            if (!globalZoomHandler || moveSelectedActive || patternInteractionActive()) return;
+            if (!globalZoomHandler || moveSelectedActive) return;
             globalZoomHandler.zoomOut();
         });
     }).catch((error) => {

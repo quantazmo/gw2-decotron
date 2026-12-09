@@ -9,7 +9,7 @@
 import { DockRegion } from './DockRegion.js';
 import { StackedContainer } from './StackedContainer.js';
 import { RibbonToolbar } from './RibbonToolbar.js';
-import { CreatePanel, type ExtendPatternValues } from './CreatePanel.js';
+import { CreatePanel, type ArcPatternCenter, type ExtendPatternValues } from './CreatePanel.js';
 import { ResizeDockCommand } from '../../application/commands/ResizeDockCommand.js';
 import { LAYOUT, PANEL_IDS } from '../../config/constants.js';
 import type { AppService } from '../../application/AppService.js';
@@ -151,8 +151,11 @@ export class DockManager {
                     this._moveModeActive = false;
                     this._render();
                 }),
-                this._eventBus.subscribe<{ start: ExtendPatternValues; step: ExtendPatternValues }>('extend:pattern-seed-values-changed', values => {
+                this._eventBus.subscribe<{ start: ExtendPatternValues; step: ExtendPatternValues; center: ArcPatternCenter }>('extend:pattern-seed-values-changed', values => {
                     this._createPanel.setExtendValues(values);
+                }),
+                this._eventBus.subscribe<ArcPatternCenter>('extend:pattern-center-values-changed', center => {
+                    this._createPanel.setExtendCenter(center);
                 }),
                 this._eventBus.subscribe('extend:pattern-completed', () => {
                     this._extendPatternActive = false;
@@ -168,8 +171,11 @@ export class DockManager {
                     this._extendPatternActive = false;
                     this._render();
                 }),
-                this._eventBus.subscribe<{ start: ExtendPatternValues; end: ExtendPatternValues }>('fill:pattern-seed-values-changed', values => {
+                this._eventBus.subscribe<{ start: ExtendPatternValues; end: ExtendPatternValues; center: ArcPatternCenter }>('fill:pattern-seed-values-changed', values => {
                     this._createPanel.setFillValues(values);
+                }),
+                this._eventBus.subscribe<ArcPatternCenter>('fill:pattern-center-values-changed', center => {
+                    this._createPanel.setFillCenter(center);
                 }),
                 this._eventBus.subscribe('fill:pattern-completed', () => {
                     this._fillPatternActive = false;

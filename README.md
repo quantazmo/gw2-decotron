@@ -10,7 +10,10 @@ This website is a browser-based tool for loading, editing, and exporting homeste
 
 - Load homestead or guild hall layout file(s)
 - Search, sort, edit, and remove decorations
+- Extend or fill decoration patterns in a straight line or an editable arc
 - Export selected layers back to XML files
+
+For an arc pattern, select two matching decorations so their rotation difference can estimate the center. Drag the center marker on the map or edit its X/Y/Z values in the pattern panel before saving.
 
 ## Tech Stack
 

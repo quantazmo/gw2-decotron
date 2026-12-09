@@ -7,6 +7,8 @@ export type ExtendPatternValues = {
     rotation: { x: number; y: number; z: number };
 };
 
+export type ArcPatternCenter = { x: number; y: number; z: number };
+
 export type CreatePanelMode = 'move' | 'extend' | 'fill';
 
 export class CreatePanel {
@@ -21,6 +23,8 @@ export class CreatePanel {
     private moveCopyTargetLayerId: string | null = null;
     private fillPatternStart: ExtendPatternValues = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 } };
     private fillPatternEnd: ExtendPatternValues = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 } };
+    private extendPatternCenter: ArcPatternCenter = { x: 0, y: 0, z: 0 };
+    private fillPatternCenter: ArcPatternCenter = { x: 0, y: 0, z: 0 };
 
     constructor(eventBus: EventBus | null, appStore: AppStore | null, selectionStore: SelectionStore | null) {
         this.eventBus = eventBus;
@@ -53,12 +57,22 @@ export class CreatePanel {
         this._syncMovePositionInputs();
     }
 
-    setExtendValues(values: { start: ExtendPatternValues; step: ExtendPatternValues }): void {
+    setExtendValues(values: { start: ExtendPatternValues; step: ExtendPatternValues; center: ArcPatternCenter }): void {
         this._syncExtendPatternInputs(values);
     }
 
-    setFillValues(values: { start: ExtendPatternValues; end: ExtendPatternValues }): void {
+    setFillValues(values: { start: ExtendPatternValues; end: ExtendPatternValues; center: ArcPatternCenter }): void {
         this._syncFillPatternInputs(values);
+    }
+
+    setExtendCenter(center: ArcPatternCenter): void {
+        this.extendPatternCenter = { ...center };
+        this._syncArcCenterInputs('extend', center);
+    }
+
+    setFillCenter(center: ArcPatternCenter): void {
+        this.fillPatternCenter = { ...center };
+        this._syncArcCenterInputs('fill', center);
     }
 
     _createPanelContent(): HTMLElement {
@@ -167,7 +181,12 @@ export class CreatePanel {
         const linearOption = document.createElement('option');
         linearOption.value = 'linear';
         linearOption.textContent = 'Linear';
-        methodSelect.appendChild(linearOption);
+        const arcOption = document.createElement('option');
+        arcOption.value = 'arc';
+        arcOption.textContent = 'Arc';
+        arcOption.disabled = (this.selectionStore?.getSelectedIds().length ?? 0) < 2;
+        arcOption.title = 'Select two matching decorations to infer an arc from their rotations.';
+        methodSelect.append(linearOption, arcOption);
         methodLabel.append(methodCaption, methodSelect);
 
         const countLabel = document.createElement('label');
@@ -253,18 +272,21 @@ export class CreatePanel {
             if (!Number.isInteger(count) || count < 1) return;
             const start = readValues('start');
             const step = readValues('step');
-            const numbers = [...Object.values(start.position), ...Object.values(start.rotation), ...Object.values(step.position), ...Object.values(step.rotation)];
+            const center = this._readArcCenter('extend');
+            const numbers = [...Object.values(start.position), ...Object.values(start.rotation), ...Object.values(step.position), ...Object.values(step.rotation), ...Object.values(center)];
             if (numbers.some(value => !Number.isFinite(value))) return;
             this.eventBus?.publish('extend:pattern-options-changed', {
                 method: methodSelect.value,
                 count,
                 swapDirection,
                 start,
-                step
+                step,
+                center
             });
         };
         fields.addEventListener('input', publishPreviewUpdate);
         countInput.addEventListener('input', publishPreviewUpdate);
+        const centerFields = this._createArcCenterFields('extend', methodSelect, publishPreviewUpdate);
         swapStartButton.addEventListener('click', () => {
             const start = readValues('start');
             const step = readValues('step');
@@ -298,14 +320,16 @@ export class CreatePanel {
             }
             const start = readValues('start');
             const step = readValues('step');
-            const numbers = [...Object.values(start.position), ...Object.values(start.rotation), ...Object.values(step.position), ...Object.values(step.rotation)];
+            const center = this._readArcCenter('extend');
+            const numbers = [...Object.values(start.position), ...Object.values(start.rotation), ...Object.values(step.position), ...Object.values(step.rotation), ...Object.values(center)];
             if (numbers.some(value => !Number.isFinite(value))) return;
             this.eventBus?.publish('extend:pattern-save-requested', {
                 method: methodSelect.value,
                 count,
                 swapDirection,
                 start,
-                step
+                step,
+                center
             });
         });
         const cancel = document.createElement('button');
@@ -314,7 +338,7 @@ export class CreatePanel {
         cancel.textContent = 'Cancel';
         cancel.addEventListener('click', () => this.eventBus?.publish('extend:pattern-cancel-requested'));
         actions.append(save, cancel);
-        content.append(methodLabel, countLabel, fields, swapStartButton, actions);
+        content.append(methodLabel, countLabel, fields, centerFields, swapStartButton, actions);
         return content;
     }
 
@@ -332,7 +356,10 @@ export class CreatePanel {
         const linearOption = document.createElement('option');
         linearOption.value = 'linear';
         linearOption.textContent = 'Linear';
-        methodSelect.appendChild(linearOption);
+        const arcOption = document.createElement('option');
+        arcOption.value = 'arc';
+        arcOption.textContent = 'Arc';
+        methodSelect.append(linearOption, arcOption);
         methodLabel.append(methodCaption, methodSelect);
 
         const countLabel = document.createElement('label');
@@ -404,9 +431,17 @@ export class CreatePanel {
             const count = Number(countInput.value);
             if (!Number.isInteger(count) || count < 1) return;
             updateFields();
-            this.eventBus?.publish('fill:pattern-options-changed', { count });
+            const center = this._readArcCenter('fill');
+            if (Object.values(center).some(value => !Number.isFinite(value))) return;
+            this.eventBus?.publish('fill:pattern-options-changed', {
+                count,
+                method: methodSelect.value,
+                center
+            });
         };
         countInput.addEventListener('input', publishPreviewUpdate);
+        const centerFields = this._createArcCenterFields('fill', methodSelect, publishPreviewUpdate);
+        methodSelect.addEventListener('change', publishPreviewUpdate);
 
         const actions = document.createElement('div');
         actions.className = 'create-panel-actions';
@@ -422,7 +457,13 @@ export class CreatePanel {
                 countInput.focus();
                 return;
             }
-            this.eventBus?.publish('fill:pattern-save-requested', { count });
+            const center = this._readArcCenter('fill');
+            if (Object.values(center).some(value => !Number.isFinite(value))) return;
+            this.eventBus?.publish('fill:pattern-save-requested', {
+                count,
+                method: methodSelect.value,
+                center
+            });
         });
         const cancel = document.createElement('button');
         cancel.type = 'button';
@@ -430,11 +471,11 @@ export class CreatePanel {
         cancel.textContent = 'Cancel';
         cancel.addEventListener('click', () => this.eventBus?.publish('fill:pattern-cancel-requested'));
         actions.append(save, cancel);
-        content.append(methodLabel, countLabel, fields, actions);
+        content.append(methodLabel, countLabel, fields, centerFields, actions);
         return content;
     }
 
-    _syncFillPatternInputs(values: { start: ExtendPatternValues; end: ExtendPatternValues }): void {
+    _syncFillPatternInputs(values: { start: ExtendPatternValues; end: ExtendPatternValues; center: ArcPatternCenter }): void {
         const fields = this.rootElement?.querySelector('.extend-pattern-field-grid');
         const countInput = this.rootElement?.querySelector<HTMLInputElement>('.fill-pattern-count-input');
         if (!fields || !countInput) return;
@@ -442,6 +483,8 @@ export class CreatePanel {
         const divisor = Number.isInteger(count) && count > 0 ? count + 1 : 0;
         this.fillPatternStart = values.start;
         this.fillPatternEnd = values.end;
+        this.fillPatternCenter = { ...values.center };
+        this._syncArcCenterInputs('fill', values.center);
         for (const group of ['position', 'rotation'] as const) {
             for (const axis of ['x', 'y', 'z'] as const) {
                 const startInput = fields.querySelector<HTMLInputElement>(`[data-role="start"][data-group="${group}"][data-axis="${axis}"]`);
@@ -452,9 +495,11 @@ export class CreatePanel {
         }
     }
 
-    _syncExtendPatternInputs(values: { start: ExtendPatternValues; step: ExtendPatternValues }): void {
+    _syncExtendPatternInputs(values: { start: ExtendPatternValues; step: ExtendPatternValues; center: ArcPatternCenter }): void {
         const fields = this.rootElement?.querySelector('.extend-pattern-field-grid');
         if (!fields) return;
+        this.extendPatternCenter = { ...values.center };
+        this._syncArcCenterInputs('extend', values.center);
         for (const role of ['start', 'step'] as const) {
             for (const group of ['position', 'rotation'] as const) {
                 for (const axis of ['x', 'y', 'z'] as const) {
@@ -470,6 +515,65 @@ export class CreatePanel {
         this.rootElement?.querySelectorAll<HTMLInputElement>('.move-position-input').forEach(input => {
             const axis = input.dataset.axis as 'x' | 'y' | 'z' | undefined;
             if (axis) input.value = String(this.moveSelectedPosition![axis]);
+        });
+    }
+
+    private _createArcCenterFields(
+        mode: 'extend' | 'fill',
+        methodSelect: HTMLSelectElement,
+        publishPreviewUpdate: () => void
+    ): HTMLElement {
+        const container = document.createElement('fieldset');
+        container.className = 'extend-pattern-arc-center-fields';
+        container.hidden = methodSelect.value !== 'arc';
+        const legend = document.createElement('legend');
+        legend.textContent = 'Arc Center';
+        container.appendChild(legend);
+
+        (['x', 'y', 'z'] as const).forEach(axis => {
+            const label = document.createElement('label');
+            label.className = 'extend-pattern-arc-center-field';
+            const caption = document.createElement('span');
+            caption.textContent = axis.toUpperCase();
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.step = 'any';
+            input.className = 'extend-pattern-arc-center-input';
+            input.dataset.arcAxis = axis;
+            input.required = true;
+            input.setAttribute('aria-label', `Arc center ${axis.toUpperCase()}`);
+            input.value = String(this._readArcCenter(mode)[axis]);
+            input.addEventListener('input', () => {
+                const center = this._readArcCenter(mode);
+                if (Object.values(center).some(value => !Number.isFinite(value))) return;
+                if (mode === 'extend') this.extendPatternCenter = center;
+                else this.fillPatternCenter = center;
+                publishPreviewUpdate();
+            });
+            label.append(caption, input);
+            container.appendChild(label);
+        });
+        methodSelect.addEventListener('change', () => {
+            container.hidden = methodSelect.value !== 'arc';
+        });
+        return container;
+    }
+
+    private _readArcCenter(mode: 'extend' | 'fill'): ArcPatternCenter {
+        const fields = this.rootElement?.querySelector<HTMLElement>('.extend-pattern-arc-center-fields');
+        const stored = mode === 'extend' ? this.extendPatternCenter : this.fillPatternCenter;
+        if (!fields || (mode === 'extend') !== this._extendPatternActive) return { ...stored };
+        const read = (axis: 'x' | 'y' | 'z') =>
+            fields.querySelector<HTMLInputElement>(`[data-arc-axis="${axis}"]`)?.valueAsNumber ?? stored[axis];
+        return { x: read('x'), y: read('y'), z: read('z') };
+    }
+
+    private _syncArcCenterInputs(mode: 'extend' | 'fill', center: ArcPatternCenter): void {
+        const fields = this.rootElement?.querySelector<HTMLElement>('.extend-pattern-arc-center-fields');
+        if (!fields || (mode === 'extend') !== this._extendPatternActive) return;
+        fields.querySelectorAll<HTMLInputElement>('[data-arc-axis]').forEach(input => {
+            const axis = input.dataset.arcAxis as 'x' | 'y' | 'z' | undefined;
+            if (axis) input.value = String(center[axis]);
         });
     }
 }

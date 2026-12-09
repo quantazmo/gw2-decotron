@@ -88,10 +88,12 @@ describe('CreatePanel', () => {
         expect(stepX.readOnly).toBe(false);
         panel.setExtendValues({
             start: { position: { x: 10, y: 20, z: 30 }, rotation: { x: 1, y: 2, z: 3 } },
-            step: { position: { x: 4, y: 5, z: 6 }, rotation: { x: 0.1, y: 0.2, z: 0.3 } }
+            step: { position: { x: 4, y: 5, z: 6 }, rotation: { x: 0.1, y: 0.2, z: 0.3 } },
+            center: { x: 7, y: 8, z: 9 }
         });
         expect(startX.value).toBe('10');
         expect(stepX.value).toBe('4');
+        expect(rootElement.querySelector<HTMLInputElement>('[data-arc-axis="z"]')!.value).toBe('9');
 
         const optionUpdates: Array<{ method: string; count: number; swapDirection: boolean; start: { position: { x: number } }; step: { position: { x: number } } }> = [];
         eventBus.subscribe('extend:pattern-options-changed', options => optionUpdates.push(options as typeof optionUpdates[number]));
@@ -105,6 +107,13 @@ describe('CreatePanel', () => {
         expect(optionUpdates[1].start.position.x).toBe(14);
         expect(optionUpdates[1].step.position.x).toBe(-4);
         expect(swapStartButton.getAttribute('aria-pressed')).toBe('true');
+        methodSelect.value = 'arc';
+        methodSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        const centerX = rootElement.querySelector<HTMLInputElement>('[data-arc-axis="x"]')!;
+        expect(rootElement.querySelector<HTMLElement>('.extend-pattern-arc-center-fields')!.hidden).toBe(false);
+        centerX.value = '12';
+        centerX.dispatchEvent(new Event('input', { bubbles: true }));
+        expect(optionUpdates.at(-1)).toMatchObject({ method: 'arc', center: { x: 12, y: 8, z: 9 } });
 
         let saveRequest: unknown;
         let cancelRequested = false;
@@ -113,7 +122,7 @@ describe('CreatePanel', () => {
         countInput.value = '4';
         rootElement.querySelector<HTMLButtonElement>('.create-panel-save')!.click();
         rootElement.querySelector<HTMLButtonElement>('.create-panel-cancel')!.click();
-        expect(saveRequest).toMatchObject({ method: 'linear', count: 4, swapDirection: true, step: { position: { x: -4 } } });
+        expect(saveRequest).toMatchObject({ method: 'arc', count: 4, swapDirection: true, step: { position: { x: -4 } }, center: { x: 12, y: 8, z: 9 } });
         expect(cancelRequested).toBe(true);
     });
 
@@ -132,20 +141,28 @@ describe('CreatePanel', () => {
         expect(offsetX.readOnly).toBe(true);
         panel.setFillValues({
             start: { position: { x: 10, y: 20, z: 30 }, rotation: { x: 1, y: 2, z: 3 } },
-            end: { position: { x: 30, y: 60, z: 70 }, rotation: { x: 5, y: 10, z: 15 } }
+            end: { position: { x: 30, y: 60, z: 70 }, rotation: { x: 5, y: 10, z: 15 } },
+            center: { x: 15, y: 25, z: 35 }
         });
         expect(startX.value).toBe('10');
         expect(offsetX.value).toBe('10');
 
-        const optionUpdates: Array<{ count: number }> = [];
+        const optionUpdates: Array<{ count: number; method: string; center: { x: number; y: number; z: number } }> = [];
         let saveRequest: unknown;
-        eventBus.subscribe('fill:pattern-options-changed', options => optionUpdates.push(options as { count: number }));
+        eventBus.subscribe('fill:pattern-options-changed', options => optionUpdates.push(options as typeof optionUpdates[number]));
         eventBus.subscribe('fill:pattern-save-requested', options => { saveRequest = options; });
         countInput.value = '3';
         countInput.dispatchEvent(new Event('input', { bubbles: true }));
         expect(offsetX.value).toBe('5');
-        expect(optionUpdates).toEqual([{ count: 3 }]);
+        expect(optionUpdates).toEqual([{ count: 3, method: 'linear', center: { x: 15, y: 25, z: 35 } }]);
+        methodSelect.value = 'arc';
+        methodSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        expect(optionUpdates.at(-1)).toMatchObject({ method: 'arc', count: 3 });
+        const centerY = rootElement.querySelector<HTMLInputElement>('[data-arc-axis="y"]')!;
+        centerY.value = '27';
+        centerY.dispatchEvent(new Event('input', { bubbles: true }));
+        expect(optionUpdates.at(-1)?.center.y).toBe(27);
         rootElement.querySelector<HTMLButtonElement>('.create-panel-save')!.click();
-        expect(saveRequest).toEqual({ count: 3 });
+        expect(saveRequest).toEqual({ count: 3, method: 'arc', center: { x: 15, y: 27, z: 35 } });
     });
 });

@@ -23,6 +23,7 @@ export type ZoomHandlerApi = {
     reset(): void;
     setTransform(transform: Partial<PanZoomTransform> & Pick<PanZoomTransform, 'k'>): void;
     setInteractionsEnabled(enabled: boolean): void;
+    setZoomEnabled(enabled: boolean): void;
     zoomIn(centerX?: number, centerY?: number): void;
     zoomOut(centerX?: number, centerY?: number): void;
     zoomBy(factor: number, centerX?: number, centerY?: number): void;
@@ -40,6 +41,7 @@ export class ZoomHandler implements ZoomHandlerApi {
     private transformState: PanZoomTransform = { k: 1, x: 0, y: 0 };
     private isPanning = false;
     private interactionsEnabled = true;
+    private zoomEnabled = true;
     private destroyed = false;
     private cursorBeforeLock = '';
     private panStartX = 0;
@@ -174,7 +176,7 @@ export class ZoomHandler implements ZoomHandlerApi {
 
     private handleWheel = (event: WheelEvent): void => {
         event.preventDefault();
-        if (this.destroyed || !this.interactionsEnabled) return;
+        if (this.destroyed || !this.zoomEnabled) return;
 
         const rect = this.svgElement.getBoundingClientRect();
         const centerX = event.clientX - rect.left;
@@ -244,12 +246,20 @@ export class ZoomHandler implements ZoomHandlerApi {
     setInteractionsEnabled(enabled: boolean): void {
         if (!enabled) this.cursorBeforeLock = this.svgElement.style.cursor;
         this.interactionsEnabled = enabled;
+        this.zoomEnabled = enabled;
         if (!enabled && this.isPanning) {
             this.isPanning = false;
             this.cancelPendingUpdate();
         }
         this.svgElement.style.cursor = enabled ? (this.cursorBeforeLock || 'grab') : 'not-allowed';
         if (enabled) this.cursorBeforeLock = '';
+    }
+
+    setZoomEnabled(enabled: boolean): void {
+        this.zoomEnabled = enabled;
+        if (!this.interactionsEnabled) {
+            this.svgElement.style.cursor = enabled ? 'default' : 'not-allowed';
+        }
     }
 
     setTransform(newTransform: Partial<PanZoomTransform> & Pick<PanZoomTransform, 'k'>): void {
@@ -266,7 +276,7 @@ export class ZoomHandler implements ZoomHandlerApi {
     }
 
     zoomBy(factor: number, centerX?: number, centerY?: number): void {
-        if (this.destroyed || !this.interactionsEnabled || !Number.isFinite(factor) || factor <= 0) return;
+        if (this.destroyed || !this.zoomEnabled || !Number.isFinite(factor) || factor <= 0) return;
         const center = this.getDefaultCenter();
         const mouseX = centerX ?? center.x;
         const mouseY = centerY ?? center.y;

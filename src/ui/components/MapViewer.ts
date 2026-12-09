@@ -47,6 +47,8 @@ interface LinearScaleLike {
 type MovePosition = { x: number; y: number; z: number };
 type MoveRecord = { layerId: string; decoration: Decoration; position: MovePosition; rotation: number };
 type MoveEventBusLike = { publish(eventType: string, data: unknown): void };
+type ArcPatternCenter = { x: number; y: number; z: number };
+type ExtendPatternArcCenter = { position: ArcPatternCenter; eventName: string; finishEventName: string };
 
 interface AppStoreLike {
     subscribe?: (listener: (state: MapViewerState) => void) => unknown;
@@ -169,6 +171,7 @@ class MapViewer {
     private _extendPatternPreviews: ExtendPatternPreviewDecoration[] = [];
     private _extendPatternGuidePoints: PatternGuidePoint[] = [];
     private _extendPatternHiddenSourceId: string | null = null;
+    private _extendPatternArcCenter: ExtendPatternArcCenter | null = null;
     private _eventBus: MoveEventBusLike | null = null;
 
     constructor(svgElement: SVGSVGElement, zoomStore: ZoomStoreLike, appStore: AppStoreLike, selectionStore: SelectionStoreLike | null, decorationIconApi: DecorationIconApi | null = null) {
@@ -1382,10 +1385,15 @@ class MapViewer {
             : layer.decorations ?? []);
     }
 
-    setExtendPatternPreview(decorations: ExtendPatternPreviewDecoration[], guidePoints: PatternGuidePoint[] = []): void {
+    setExtendPatternPreview(
+        decorations: ExtendPatternPreviewDecoration[],
+        guidePoints: PatternGuidePoint[] = [],
+        arcCenter: ExtendPatternArcCenter | null = null
+    ): void {
         this._restoreExtendPatternSource();
         this._extendPatternPreviews = decorations.map(decoration => ({ ...decoration, position: { ...decoration.position } }));
         this._extendPatternGuidePoints = guidePoints.map(point => ({ ...point }));
+        this._extendPatternArcCenter = arcCenter ? { ...arcCenter, position: { ...arcCenter.position } } : null;
         this._extendPatternHiddenSourceId = decorations.find(decoration => decoration.sourceDecorationId)?.sourceDecorationId ?? null;
         this._renderExtendPatternPreview();
     }
@@ -1417,6 +1425,46 @@ class MapViewer {
             this._extendPatternPreviewGroup.appendChild(guideLine);
         }
 
+        if (this._extendPatternArcCenter) {
+            const center = this._extendPatternArcCenter.position;
+            const marker = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            marker.setAttribute('class', 'extend-pattern-arc-center');
+            marker.setAttribute('cx', String(window.xZoom(center.x)));
+            marker.setAttribute('cy', String(window.yZoom(center.y)));
+            marker.setAttribute('r', '7');
+            marker.setAttribute('data-pattern-center', '');
+            marker.setAttribute('aria-label', 'Drag to move arc center');
+            marker.setAttribute('role', 'slider');
+            marker.setAttribute('pointer-events', 'all');
+            marker.addEventListener('pointerdown', event => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const arcCenter = this._extendPatternArcCenter;
+                if (!arcCenter) return;
+                const move = (moveEvent: PointerEvent) => {
+                    const mapPosition = this._getMapPositionFromClient(moveEvent.clientX, moveEvent.clientY);
+                    if (!mapPosition) return;
+                    this._eventBus?.publish(arcCenter.eventName, {
+                        ...arcCenter.position,
+                        x: mapPosition.x,
+                        y: mapPosition.y
+                    });
+                };
+                const finish = () => {
+                    document.removeEventListener('pointermove', move);
+                    document.removeEventListener('pointerup', finish);
+                    document.removeEventListener('pointercancel', finish);
+                    this._eventBus?.publish(arcCenter.finishEventName, {});
+                };
+                document.addEventListener('pointermove', move);
+                document.addEventListener('pointerup', finish);
+                document.addEventListener('pointercancel', finish);
+            });
+            marker.addEventListener('click', event => event.stopPropagation());
+            this._extendPatternPreviewGroup.appendChild(marker);
+        }
+
         for (const decoration of this._extendPatternPreviews) {
             const circle = this.createDecorationElement(decoration, decoration.color);
             if (!circle) continue;
@@ -1430,6 +1478,27 @@ class MapViewer {
             circle.setAttribute('cy', String(window.yZoom(decoration.position.y)));
             this._extendPatternPreviewGroup.appendChild(circle);
         }
+    }
+
+    private _getMapPositionFromClient(clientX: number, clientY: number): PatternGuidePoint | null {
+        const xScale = this.zoomStore.getXZoom?.();
+        const yScale = this.zoomStore.getYZoom?.();
+        if (!xScale || !yScale) return null;
+        const transform = this._extendPatternPreviewGroup.getScreenCTM();
+        if (!transform) return null;
+        const point = this.svgElement.createSVGPoint();
+        point.x = clientX;
+        point.y = clientY;
+        const localPoint = point.matrixTransform(transform.inverse());
+        const invert = (scale: LinearScaleLike, coordinate: number): number | null => {
+            const domain = scale.domain();
+            const range = scale.range();
+            if (domain.length < 2 || range.length < 2 || range[1] === range[0]) return null;
+            return domain[0] + (coordinate - range[0]) * (domain[1] - domain[0]) / (range[1] - range[0]);
+        };
+        const x = invert(xScale, localPoint.x);
+        const y = invert(yScale, localPoint.y);
+        return x === null || y === null ? null : { x, y };
     }
 
     _renderMoveCopyPreview(): void {

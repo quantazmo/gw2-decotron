@@ -47,6 +47,7 @@ export class RibbonToolbar {
     private _zoomInBtn: HTMLButtonElement | null;
     private _zoomOutBtn: HTMLButtonElement | null;
     private _moveModeActive: boolean;
+    private _patternArcZoomEnabled: boolean;
     private _fitMapBtn: HTMLButtonElement | null;
     private _fitSelectedBtn: HTMLButtonElement | null;
     private _moveSelectedBtn: HTMLButtonElement | null;
@@ -88,6 +89,7 @@ export class RibbonToolbar {
         this._zoomInBtn = null;
         this._zoomOutBtn = null;
         this._moveModeActive = false;
+        this._patternArcZoomEnabled = false;
         this._fitMapBtn = null;
         this._fitSelectedBtn = null;
         this._moveSelectedBtn = null;
@@ -226,7 +228,13 @@ export class RibbonToolbar {
             const fillStartUnsub = this._eventBus.subscribe('fill:pattern-start-requested', () => this._setNavigationEnabled(false));
             const fillSaveUnsub = this._eventBus.subscribe('fill:pattern-completed', () => this._setNavigationEnabled(true));
             const fillCancelUnsub = this._eventBus.subscribe('fill:pattern-cancel-requested', () => this._setNavigationEnabled(true));
-            this._unsubscribers.push(startUnsub, saveUnsub, cancelUnsub, extendStartUnsub, extendSaveUnsub, extendCancelUnsub, fillStartUnsub, fillSaveUnsub, fillCancelUnsub);
+            const extendOptionsUnsub = this._eventBus.subscribe<{ method: string }>('extend:pattern-options-changed', options => {
+                this._setPatternArcZoomEnabled(options.method === 'arc');
+            });
+            const fillOptionsUnsub = this._eventBus.subscribe<{ method: string }>('fill:pattern-options-changed', options => {
+                this._setPatternArcZoomEnabled(options.method === 'arc');
+            });
+            this._unsubscribers.push(startUnsub, saveUnsub, cancelUnsub, extendStartUnsub, extendSaveUnsub, extendCancelUnsub, fillStartUnsub, fillSaveUnsub, fillCancelUnsub, extendOptionsUnsub, fillOptionsUnsub);
         }
     }
 
@@ -547,9 +555,18 @@ export class RibbonToolbar {
     _onFillPattern(): void { this._eventBus?.publish('fill:pattern-start-requested'); }
     _setNavigationEnabled(enabled: boolean): void {
         this._moveModeActive = !enabled;
-        if (this._zoomInBtn) this._zoomInBtn.disabled = this._moveModeActive;
-        if (this._zoomOutBtn) this._zoomOutBtn.disabled = this._moveModeActive;
+        if (enabled) this._patternArcZoomEnabled = false;
+        this._syncZoomButtons();
         this._updateState();
+    }
+    _setPatternArcZoomEnabled(enabled: boolean): void {
+        this._patternArcZoomEnabled = enabled;
+        this._syncZoomButtons();
+    }
+    private _syncZoomButtons(): void {
+        const disabled = this._moveModeActive && !this._patternArcZoomEnabled;
+        if (this._zoomInBtn) this._zoomInBtn.disabled = disabled;
+        if (this._zoomOutBtn) this._zoomOutBtn.disabled = disabled;
     }
     _onUndo(): void {
         if (this._undoRedoManager && this._undoRedoManager.canUndo()) {

@@ -45,6 +45,7 @@ describe('createZoomHandler', () => {
             expect(typeof handler.getTransform).toBe('function');
             expect(typeof handler.reset).toBe('function');
             expect(typeof handler.setTransform).toBe('function');
+            expect(typeof handler.setZoomEnabled).toBe('function');
             expect(typeof handler.destroy).toBe('function');
         });
     });
@@ -228,6 +229,23 @@ describe('createZoomHandler', () => {
 
             handler.setInteractionsEnabled(true);
             expect(svgEl.style.cursor).toBe('grab');
+        });
+
+        it('allows zoom while panning interactions remain disabled', () => {
+            handler.setTransform({ k: 2, x: 10, y: 20 });
+            handler.setInteractionsEnabled(false);
+            handler.setZoomEnabled(true);
+
+            svgEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: 400, clientY: 300, bubbles: true, cancelable: true }));
+            expect(handler.getTransform().k).toBeGreaterThan(2);
+            const zoomedTransform = handler.getTransform();
+
+            svgEl.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: 100, clientY: 100 }));
+            document.dispatchEvent(new MouseEvent('mousemove', { buttons: 1, clientX: 150, clientY: 130 }));
+            expect(handler.getTransform()).toEqual(zoomedTransform);
+
+            handler.zoomIn();
+            expect(handler.getTransform().k).toBeGreaterThan(zoomedTransform.k);
         });
 
         it('zooms in on negative deltaY', () => {

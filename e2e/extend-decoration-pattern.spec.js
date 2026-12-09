@@ -155,3 +155,103 @@ test('fills evenly spaced decorations between two selected decorations', async (
     await page.locator('[data-action="ribbon-redo"]').click();
     await expect(decorations).toHaveCount(countBefore + 3);
 });
+
+test('fills decorations along an editable, draggable arc', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('body[data-app-ready]', { state: 'attached', timeout: 15_000 });
+    await page.locator('#file-input').setInputFiles(HOMESTEAD_XML);
+    await expect(page.locator('.decoration-list__item').first()).toBeVisible({ timeout: 10_000 });
+
+    const items = page.locator('.decoration-list__item');
+    const names = await page.locator('.decoration-list__item-name').allTextContents();
+    const secondIndex = names.findIndex((name, index) => names.indexOf(name) < index);
+    if (secondIndex < 0) {
+        test.skip('The loaded layout has no repeated decoration names');
+        return;
+    }
+    const firstIndex = names.indexOf(names[secondIndex]);
+    const firstId = await items.nth(firstIndex).getAttribute('data-decoration-id');
+    const secondId = await items.nth(secondIndex).getAttribute('data-decoration-id');
+    await items.nth(firstIndex).click();
+    await items.nth(secondIndex).click({ modifiers: ['Control'] });
+    await page.locator('[data-action="ribbon-fill-decorations"]').click();
+
+    const methodSelect = page.locator('.fill-pattern-method-select');
+    await methodSelect.selectOption('arc');
+    const centerInputs = page.locator('.extend-pattern-arc-center-input');
+    await expect(centerInputs).toHaveCount(3);
+    const centerX = centerInputs.nth(0);
+    const initialX = Number(await centerX.inputValue());
+    await centerX.fill(String(initialX + 25));
+    const fixedDecoration = page.locator(`#map-container svg .decorations [data-decoration-id="${firstId}"]`);
+    const secondDecoration = page.locator(`#map-container svg .decorations [data-decoration-id="${secondId}"]`);
+    const getSeparation = async () => Math.abs(
+        Number(await fixedDecoration.getAttribute('cx')) - Number(await secondDecoration.getAttribute('cx'))
+    );
+    const initialSeparation = await getSeparation();
+    await page.locator('[data-action="ribbon-zoom-in"]').click();
+    const zoomedSeparation = await getSeparation();
+    expect(zoomedSeparation).toBeGreaterThan(initialSeparation);
+    await page.locator('[data-action="ribbon-zoom-out"]').click();
+    await expect.poll(async () => Math.abs(await getSeparation() - initialSeparation)).toBeLessThan(1);
+    await page.locator('[data-action="ribbon-zoom-in"]').click();
+    const zoomedBeforeDrag = await getSeparation();
+    const fixedX = await fixedDecoration.getAttribute('cx');
+    const fixedY = await fixedDecoration.getAttribute('cy');
+
+    const marker = page.locator('.extend-pattern-arc-center');
+    await expect(marker).toHaveCount(1);
+    await expect(page.locator('.extend-pattern-guide-line')).toHaveAttribute('d', /L.*,.*L.*,.*L/);
+
+    const markerBox = await marker.boundingBox();
+    expect(markerBox).not.toBeNull();
+    await page.mouse.move(markerBox.x + markerBox.width / 2, markerBox.y + markerBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(markerBox.x + markerBox.width / 2 + 20, markerBox.y + markerBox.height / 2 + 10, { steps: 2 });
+    await expect.poll(async () => Number(await centerX.inputValue())).not.toBe(initialX + 25);
+    await expect(fixedDecoration).toHaveAttribute('cx', fixedX);
+    await expect(fixedDecoration).toHaveAttribute('cy', fixedY);
+    await page.mouse.up();
+    await expect.poll(async () => getSeparation()).toBeLessThan(zoomedBeforeDrag);
+
+    await page.locator('.extend-pattern-panel-content .create-panel-cancel').click();
+});
+
+test('extends two selected decorations along an arc', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('body[data-app-ready]', { state: 'attached', timeout: 15_000 });
+    await page.locator('#file-input').setInputFiles(HOMESTEAD_XML);
+    await expect(page.locator('.decoration-list__item').first()).toBeVisible({ timeout: 10_000 });
+
+    const items = page.locator('.decoration-list__item');
+    const names = await page.locator('.decoration-list__item-name').allTextContents();
+    const secondIndex = names.findIndex((name, index) => names.indexOf(name) < index);
+    if (secondIndex < 0) {
+        test.skip('The loaded layout has no repeated decoration names');
+        return;
+    }
+    const firstIndex = names.indexOf(names[secondIndex]);
+    await items.nth(firstIndex).click();
+    await items.nth(secondIndex).click({ modifiers: ['Control'] });
+
+    const decorations = page.locator('#map-container svg .decorations [data-decoration-id]');
+    const secondId = await items.nth(secondIndex).getAttribute('data-decoration-id');
+    const secondDecoration = page.locator(`#map-container svg .decorations [data-decoration-id="${secondId}"]`);
+    const countBefore = await decorations.count();
+    await page.locator('[data-action="ribbon-extend-decorations"]').click();
+    await page.locator('.extend-pattern-method-select').selectOption('arc');
+    await page.locator('.extend-pattern-count-input').fill('2');
+    await expect(page.locator('.extend-pattern-arc-center')).toHaveCount(1);
+    await expect(page.locator('.extend-pattern-previews .extend-pattern-preview')).toHaveCount(2);
+    await expect(page.locator('.extend-pattern-guide-line')).toHaveAttribute('d', /L.*,.*L.*,.*L/);
+    await expect(secondDecoration).not.toHaveClass(/extend-pattern-source-hidden/);
+    const originalSecondPosition = {
+        cx: await secondDecoration.getAttribute('cx'),
+        cy: await secondDecoration.getAttribute('cy')
+    };
+    await page.locator('.extend-pattern-panel-content .create-panel-save').click();
+
+    await expect(decorations).toHaveCount(countBefore + 2, { timeout: 10_000 });
+    await expect(secondDecoration).toHaveAttribute('cx', originalSecondPosition.cx);
+    await expect(secondDecoration).toHaveAttribute('cy', originalSecondPosition.cy);
+});
