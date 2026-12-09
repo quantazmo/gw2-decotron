@@ -45,6 +45,26 @@ test.describe('Select Decorations', () => {
         await expect(page.locator('svg .decorations .selected-decoration')).toHaveCount(1);
     });
 
+    test('double-clicking a decoration on the map opens its info dialog', async ({ page }) => {
+        await loadLayout(page);
+
+        const decorationId = await page.locator('#map-container svg .decorations [data-decoration-id]')
+            .evaluateAll(circles => circles.find(circle => {
+                const bounds = circle.getBoundingClientRect();
+                return document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2) === circle;
+            })?.getAttribute('data-decoration-id'));
+        expect(decorationId).toBeTruthy();
+        const circle = page.locator(`#map-container svg .decorations [data-decoration-id="${decorationId}"]`);
+        await expect(circle).toBeVisible();
+        await circle.click();
+        await expect(circle).toHaveClass(/selected-decoration/);
+        await circle.dblclick();
+
+        const dialog = page.locator('.decoration-info-dialog');
+        await expect(dialog).toBeVisible();
+        await expect(dialog.locator('.decoration-info-dialog__title')).not.toBeEmpty();
+    });
+
     test('clicking empty map area deselects all decorations', async ({ page }) => {
         await loadLayout(page);
 

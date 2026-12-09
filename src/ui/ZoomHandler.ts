@@ -1,402 +1,353 @@
 /**
- * ZoomHandler - Manages zoom/pan interactions using native events
- * Integrates with ZoomStore for state management
+ * ZoomHandler owns zoom and pan interaction state for the map viewport.
  */
 import { Logger } from '../application/Logger.ts';
-import { ZOOM } from '../config/constants.js';
+import { UI_LAYOUT, ZOOM } from '../config/constants.js';
 import { ZoomScale, ZoomStore } from './stores/ZoomStore.ts';
 
-type PanZoomTransform = { k: number; x: number; y: number };
-type ZoomCallbackTransform = PanZoomTransform & {
+export type PanZoomTransform = { k: number; x: number; y: number };
+export type ZoomCallbackTransform = PanZoomTransform & {
     rescaleX(baseScale: ZoomScale): ZoomScale;
     rescaleY(baseScale: ZoomScale): ZoomScale;
 };
-type ZoomHandlerOptions = {
+
+export type ZoomHandlerOptions = {
     minZoom?: number;
     maxZoom?: number;
     eventBus?: { publish(eventType: string, data: unknown): void } | null;
 };
-type ZoomHandlerApi = {
+
+export type ZoomHandlerApi = {
     on(eventType: 'zoom', callback: (transform: ZoomCallbackTransform) => void): ZoomHandlerApi;
     getTransform(): PanZoomTransform;
     reset(): void;
     setTransform(transform: Partial<PanZoomTransform> & Pick<PanZoomTransform, 'k'>): void;
     setInteractionsEnabled(enabled: boolean): void;
+    zoomIn(centerX?: number, centerY?: number): void;
+    zoomOut(centerX?: number, centerY?: number): void;
+    zoomBy(factor: number, centerX?: number, centerY?: number): void;
+    panBy(deltaX: number, deltaY: number): void;
+    fitArea(area: { min: { x: number; y: number }; width: number; height: number }, viewport?: { width: number; height: number }, padding?: number): void;
+    fitPoints(points: Array<{ x: number; y: number }>, viewport?: { width: number; height: number }, padding?: number): void;
     destroy(): void;
     transform: ZoomCallbackTransform;
 };
 
-/**
- * Creates a zoom/pan handler using native mouse and wheel events
- * Integrates with the refactored architecture (ZoomStore, EventBus)
- * 
- * @param {SVGElement} svgElement - The SVG element to attach zoom listeners to
- * @param {Object} zoomStore - ZoomStore instance for state management
- * @param {Object} options - Configuration options
- * @param {number} [options.minZoom] - Minimum zoom level (scale factor)
- * @param {number} [options.maxZoom] - Maximum zoom level (scale factor)
- * @param {Object} [options.eventBus] - EventBus for publishing zoom events
- * @returns {Object} Zoom handler object with methods and properties
- */
-export function createZoomHandler(svgElement: SVGElement, zoomStore: ZoomStore, options: ZoomHandlerOptions = {}): ZoomHandlerApi {
-    const {
-        minZoom = ZOOM.MIN_LEVEL,
-        maxZoom = ZOOM.MAX_LEVEL,
-        eventBus = null
-    } = options;
+export class ZoomHandler implements ZoomHandlerApi {
+    private readonly svgElement: SVGElement;
+    private readonly zoomStore: ZoomStore;
+    private readonly eventBus: ZoomHandlerOptions['eventBus'];
+    private transformState: PanZoomTransform = { k: 1, x: 0, y: 0 };
+    private isPanning = false;
+    private interactionsEnabled = true;
+    private destroyed = false;
+    private cursorBeforeLock = '';
+    private panStartX = 0;
+    private panStartY = 0;
+    private panStartTransformX = 0;
+    private panStartTransformY = 0;
+    private pendingUpdate = false;
+    private pendingAnimationFrame: number | null = null;
+    private readonly callbacks: Array<(transform: ZoomCallbackTransform) => void> = [];
 
-    // Set zoom limits in the store
-    zoomStore.setZoomLimits(minZoom, maxZoom);
+    constructor(svgElement: SVGElement, zoomStore: ZoomStore, options: ZoomHandlerOptions = {}) {
+        this.svgElement = svgElement;
+        this.zoomStore = zoomStore;
+        this.eventBus = options.eventBus ?? null;
+        zoomStore.setZoomLimits(
+            options.minZoom ?? ZOOM.MIN_LEVEL,
+            options.maxZoom ?? ZOOM.MAX_LEVEL
+        );
 
-    // Current transform state (scale and translation)
-    let transform: PanZoomTransform = {
-        k: 1,      // scale factor
-        x: 0,      // x translation
-        y: 0       // y translation
-    };
+        svgElement.addEventListener('wheel', this.handleWheel, { passive: false });
+        svgElement.addEventListener('mousedown', this.handleMouseDown);
+        document.addEventListener('mousemove', this.handleMouseMove);
+        document.addEventListener('mouseup', this.handleMouseUp);
+        svgElement.style.cursor = 'grab';
+    }
 
-    // Pan state
-    let isPanning = false;
-    let interactionsEnabled = true;
-    let cursorBeforeLock = '';
-    let panStartX = 0;
-    let panStartY = 0;
-    let panStartTransformX = 0;
-    let panStartTransformY = 0;
-
-    // Throttling for updates
-    let pendingUpdate = false;
-    let pendingAnimationFrame: number | null = null;
-
-    // Callbacks for zoom events
-    const callbacks: {
-        zoom: Array<(transform: ZoomCallbackTransform) => void>;
-    } = {
-        zoom: []
-    };
-
-    /**
-     * Create a transform object with rescale methods attached
-     * This is needed for compatibility with the zoom callback API
-     * @returns {Object} Transform object with k, x, y and rescaleX/rescaleY methods
-     */
-    function createTransformObject(): ZoomCallbackTransform {
+    static getContainerDimensions(container?: HTMLElement | null): { width: number; height: number } {
+        if (container) {
+            return {
+                width: Math.max(1, container.clientWidth - UI_LAYOUT.MARGIN_LEFT - UI_LAYOUT.MARGIN_RIGHT),
+                height: Math.max(1, container.clientHeight - UI_LAYOUT.MARGIN_TOP - UI_LAYOUT.MARGIN_BOTTOM)
+            };
+        }
         return {
-            k: transform.k,
-            x: transform.x,
-            y: transform.y,
-            rescaleX(baseScale: ZoomScale) {
-                // Apply zoom transform to rescale the x-axis
-                // Goal: compute what data domain is visible after zoom/pan
-                if (!baseScale || typeof baseScale !== 'function') {
-                    return baseScale;
-                }
-
-                const domain = baseScale.domain();
-                const range = baseScale.range();
-                const k = transform.k;
-                const x = transform.x;
-
-                // For each edge of the visible screen range, compute what data value it corresponds to:
-                // 1. Apply inverse zoom transform to get base screen coordinate
-                // 2. Invert through base scale to get data coordinate
-
-                const rangeMin = range[0];
-                const rangeMax = range[1];
-                const domainMin = domain[0];
-                const domainMax = domain[1];
-
-                // Inverse zoom: base_screen = (zoomed_screen - pan) / scale
-                const baseScreenMin = (rangeMin - x) / k;
-                const baseScreenMax = (rangeMax - x) / k;
-
-                // Invert through scale: data = domainMin + (screen - rangeMin) / rangeSpan * domainSpan
-                const rangeSpan = rangeMax - rangeMin;
-                const domainSpan = domainMax - domainMin;
-
-                const newDomainMin = domainMin + (baseScreenMin - rangeMin) / rangeSpan * domainSpan;
-                const newDomainMax = domainMin + (baseScreenMax - rangeMin) / rangeSpan * domainSpan;
-
-                // Create new scale with the computed domain and SAME range
-                return baseScale.copy().domain([newDomainMin, newDomainMax]);
-            },
-            rescaleY(baseScale: ZoomScale) {
-                // Apply zoom transform to rescale the y-axis
-                if (!baseScale || typeof baseScale !== 'function') {
-                    return baseScale;
-                }
-
-                const domain = baseScale.domain();
-                const range = baseScale.range();
-                const k = transform.k;
-                const y = transform.y;
-
-                const rangeMin = range[0];
-                const rangeMax = range[1];
-                const domainMin = domain[0];
-                const domainMax = domain[1];
-
-                const baseScreenMin = (rangeMin - y) / k;
-                const baseScreenMax = (rangeMax - y) / k;
-
-                const rangeSpan = rangeMax - rangeMin;
-                const domainSpan = domainMax - domainMin;
-
-                const newDomainMin = domainMin + (baseScreenMin - rangeMin) / rangeSpan * domainSpan;
-                const newDomainMax = domainMin + (baseScreenMax - rangeMin) / rangeSpan * domainSpan;
-
-                return baseScale.copy().domain([newDomainMin, newDomainMax]);
-            }
+            width: Math.max(1, window.innerWidth - UI_LAYOUT.MARGIN_LEFT - UI_LAYOUT.MARGIN_RIGHT),
+            height: Math.max(1, window.innerHeight - UI_LAYOUT.MARGIN_TOP - UI_LAYOUT.MARGIN_BOTTOM)
         };
     }
 
-    /**
-     * Notify all registered callbacks of transform change
-     */
-    function notifyZoomChange(): void {
-        const transformObj = createTransformObject();
+    private getViewportSize(): { width: number; height: number } {
+        const rect = this.svgElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+            return { width: rect.width, height: rect.height };
+        }
+        const container = this.svgElement.closest('#map-container') as HTMLElement | null;
+        return ZoomHandler.getContainerDimensions(container);
+    }
 
-        callbacks.zoom.forEach(callback => {
+    private getDefaultCenter(): { x: number; y: number } {
+        const rect = this.svgElement.getBoundingClientRect();
+        const viewport = this.getViewportSize();
+        return {
+            x: rect.width > 0 ? rect.width / 2 : viewport.width / 2,
+            y: rect.height > 0 ? rect.height / 2 : viewport.height / 2
+        };
+    }
+
+    private clampZoom(zoom: number): number {
+        const limits = this.zoomStore.getZoomLimits();
+        return Math.max(limits.min, Math.min(limits.max, zoom));
+    }
+
+    private rescale(baseScale: ZoomScale, axis: 'x' | 'y'): ZoomScale {
+        if (!baseScale || typeof baseScale !== 'function') return baseScale;
+
+        const domain = baseScale.domain();
+        const range = baseScale.range();
+        if (domain.length < 2 || range.length < 2) return baseScale;
+        const rangeMin = range[0];
+        const rangeMax = range[1];
+        const domainMin = domain[0];
+        const domainMax = domain[1];
+        const rangeSpan = rangeMax - rangeMin;
+        if (rangeSpan === 0) return baseScale;
+
+        const offset = axis === 'x' ? this.transformState.x : this.transformState.y;
+        const scale = this.transformState.k;
+        const baseScreenMin = (rangeMin - offset) / scale;
+        const baseScreenMax = (rangeMax - offset) / scale;
+        const domainSpan = domainMax - domainMin;
+        const newDomainMin = domainMin + (baseScreenMin - rangeMin) / rangeSpan * domainSpan;
+        const newDomainMax = domainMin + (baseScreenMax - rangeMin) / rangeSpan * domainSpan;
+        return baseScale.copy().domain([newDomainMin, newDomainMax]);
+    }
+
+    private createTransformObject(): ZoomCallbackTransform {
+        return {
+            k: this.transformState.k,
+            x: this.transformState.x,
+            y: this.transformState.y,
+            rescaleX: (baseScale: ZoomScale) => this.rescale(baseScale, 'x'),
+            rescaleY: (baseScale: ZoomScale) => this.rescale(baseScale, 'y')
+        };
+    }
+
+    private syncStoreTransform(): void {
+        const store = this.zoomStore as ZoomStore & {
+            setTransform?: (transform: { scaleX: number; scaleY: number; translateX: number; translateY: number }) => void;
+        };
+        store.setTransform?.({
+            scaleX: this.transformState.k,
+            scaleY: this.transformState.k,
+            translateX: this.transformState.x,
+            translateY: this.transformState.y
+        });
+    }
+
+    private notifyZoomChange(): void {
+        const transform = this.createTransformObject();
+        this.syncStoreTransform();
+        this.callbacks.forEach(callback => {
             try {
-                callback(transformObj);
+                callback(transform);
             } catch (error) {
                 Logger.error('ZoomHandler', 'Error in zoom callback:', error);
             }
         });
-
-        // Publish event through EventBus if available
-        if (eventBus) {
-            eventBus.publish('zoom:changed', {
-                scale: transform.k,
-                translateX: transform.x,
-                translateY: transform.y
-            });
-        }
+        this.eventBus?.publish('zoom:changed', {
+            scale: this.transformState.k,
+            translateX: this.transformState.x,
+            translateY: this.transformState.y
+        });
     }
 
-    /**
-     * Handle wheel scroll zoom events
-     * @param {WheelEvent} e - The wheel event
-     */
-    function handleWheel(e: WheelEvent): void {
-        e.preventDefault();
-        if (!interactionsEnabled) return;
-
-        // Calculate zoom delta from wheel event
-        const zoomFactor = ZOOM.WHEEL_FACTOR;
-        const isZoomingIn = e.deltaY < 0;
-        const newZoom = isZoomingIn ? transform.k * zoomFactor : transform.k / zoomFactor;
-
-        // Apply zoom limits
-        const limits = zoomStore.getZoomLimits();
-        const constrainedZoom = Math.max(limits.min, Math.min(limits.max, newZoom));
-
-        if (constrainedZoom === transform.k) {
-            return; // No change
+    private cancelPendingUpdate(): void {
+        if (this.pendingAnimationFrame !== null) {
+            cancelAnimationFrame(this.pendingAnimationFrame);
+            this.pendingAnimationFrame = null;
         }
+        this.pendingUpdate = false;
+    }
 
-        // Get mouse position relative to SVG viewport
-        const rect = svgElement.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
+    private handleWheel = (event: WheelEvent): void => {
+        event.preventDefault();
+        if (this.destroyed || !this.interactionsEnabled) return;
 
-        // Calculate new pan to keep point under mouse stationary
-        // Formula from D3 zoom: newPan = mousePos - (mousePos - currentPan) * zoomRatio
-        const zoomRatio = constrainedZoom / transform.k;
-        const newX = mouseX - (mouseX - transform.x) * zoomRatio;
-        const newY = mouseY - (mouseY - transform.y) * zoomRatio;
+        const rect = this.svgElement.getBoundingClientRect();
+        const centerX = event.clientX - rect.left;
+        const centerY = event.clientY - rect.top;
+        this.zoomBy(event.deltaY < 0 ? ZOOM.WHEEL_FACTOR : 1 / ZOOM.WHEEL_FACTOR, centerX, centerY);
+    };
 
-        // Update transform
-        transform = {
-            k: constrainedZoom,
-            x: newX,
-            y: newY
+    private handleMouseDown = (event: MouseEvent): void => {
+        if (this.destroyed || !this.interactionsEnabled) return;
+        if (event.button !== 0 && event.button !== 1) return;
+
+        this.isPanning = true;
+        this.panStartX = event.clientX;
+        this.panStartY = event.clientY;
+        this.panStartTransformX = this.transformState.x;
+        this.panStartTransformY = this.transformState.y;
+        this.svgElement.style.cursor = 'grabbing';
+    };
+
+    private handleMouseMove = (event: MouseEvent): void => {
+        if (this.destroyed || !this.interactionsEnabled || !this.isPanning) return;
+
+        this.transformState = {
+            k: this.transformState.k,
+            x: this.panStartTransformX + event.clientX - this.panStartX,
+            y: this.panStartTransformY + event.clientY - this.panStartY
         };
 
-        // Cancel any pending pan updates before notifying of zoom change
-        if (pendingAnimationFrame !== null) {
-            cancelAnimationFrame(pendingAnimationFrame);
-            pendingAnimationFrame = null;
-            pendingUpdate = false;
-        }
-
-        // Notify immediately for responsive zoom feedback
-        notifyZoomChange();
-    }
-
-    /**
-     * Handle mouse down to start panning
-     * @param {MouseEvent} e - The mouse event
-     */
-    function handleMouseDown(e: MouseEvent): void {
-        if (!interactionsEnabled) return;
-        // Only respond to left (0) and middle (1) mouse buttons
-        if (e.button !== 0 && e.button !== 1) {
-            return;
-        }
-
-        isPanning = true;
-        panStartX = e.clientX;
-        panStartY = e.clientY;
-        panStartTransformX = transform.x;
-        panStartTransformY = transform.y;
-
-        // Add cursor style for panning
-        svgElement.style.cursor = 'grabbing';
-    }
-
-    /**
-     * Handle mouse move for panning
-     * @param {MouseEvent} e - The mouse event
-     */
-    function handleMouseMove(e: MouseEvent): void {
-        if (!interactionsEnabled || !isPanning) return;
-
-        const deltaX = e.clientX - panStartX;
-        const deltaY = e.clientY - panStartY;
-
-        // Update transform with new pan offset - scale must remain constant
-        transform = {
-            k: transform.k,  // Keep scale constant during pan
-            x: panStartTransformX + deltaX,
-            y: panStartTransformY + deltaY
-        };
-
-        // Throttle updates using requestAnimationFrame to avoid excessive redraws
-        if (!pendingUpdate) {
-            pendingUpdate = true;
-            pendingAnimationFrame = requestAnimationFrame(() => {
-                pendingAnimationFrame = null;
-                pendingUpdate = false;
-                notifyZoomChange();
+        if (!this.pendingUpdate) {
+            this.pendingUpdate = true;
+            this.pendingAnimationFrame = requestAnimationFrame(() => {
+                this.pendingAnimationFrame = null;
+                this.pendingUpdate = false;
+                this.notifyZoomChange();
             });
-        }
-    }
-
-    /**
-     * Handle mouse up to stop panning
-     */
-    function handleMouseUp(): void {
-        if (isPanning) {
-            isPanning = false;
-            svgElement.style.cursor = 'grab';
-
-            // Cancel any pending throttled update and ensure final position is applied
-            if (pendingAnimationFrame !== null) {
-                cancelAnimationFrame(pendingAnimationFrame);
-                pendingAnimationFrame = null;
-                pendingUpdate = false;
-            }
-
-            // Ensure final transform is applied
-            notifyZoomChange();
-        }
-    }
-
-    // Attach event listeners
-    svgElement.addEventListener('wheel', handleWheel, { passive: false });
-    svgElement.addEventListener('mousedown', handleMouseDown);
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
-
-    // Set cursor style
-    svgElement.style.cursor = 'grab';
-
-    // Return the zoom handler API
-    const handler: Omit<ZoomHandlerApi, 'transform'> = {
-        /**
-         * Register a callback for zoom/pan events
-         * @param {string} eventType - The event type ('zoom')
-         * @param {Function} callback - Function to call with (transform) argument
-         * @returns {this}
-         */
-        on(eventType: 'zoom', callback: (transform: ZoomCallbackTransform) => void): ZoomHandlerApi {
-            if (eventType === 'zoom' && !callbacks.zoom.includes(callback)) {
-                callbacks.zoom.push(callback);
-            }
-            return handler as ZoomHandlerApi;
-        },
-
-        /**
-         * Get the current zoom transform state
-         * @returns {Object} Transform with k (scale), x, y (translation)
-         */
-        getTransform(): PanZoomTransform {
-            return { ...transform };
-        },
-
-        /**
-         * Reset zoom to identity transform (no zoom/pan)
-         */
-        reset(): void {
-            transform = {
-                k: 1,
-                x: 0,
-                y: 0
-            };
-            notifyZoomChange();
-        },
-
-        setInteractionsEnabled(enabled: boolean): void {
-            if (!enabled) cursorBeforeLock = svgElement.style.cursor;
-            interactionsEnabled = enabled;
-            if (!enabled && isPanning) {
-                isPanning = false;
-                if (pendingAnimationFrame !== null) {
-                    cancelAnimationFrame(pendingAnimationFrame);
-                    pendingAnimationFrame = null;
-                    pendingUpdate = false;
-                }
-            }
-            svgElement.style.cursor = enabled ? cursorBeforeLock : 'not-allowed';
-            if (enabled) cursorBeforeLock = '';
-        },
-
-        /**
-         * Set transform programmatically
-         * @param {Object} newTransform - Transform with k, x, y properties
-         */
-        setTransform(newTransform: Partial<PanZoomTransform> & Pick<PanZoomTransform, 'k'>): void {
-            if (!newTransform || typeof newTransform.k !== 'number') {
-                throw new Error('Invalid transform: must have k, x, y properties');
-            }
-
-            const limits = zoomStore.getZoomLimits();
-            transform = {
-                k: Math.max(limits.min, Math.min(limits.max, newTransform.k)),
-                x: newTransform.x || 0,
-                y: newTransform.y || 0
-            };
-            notifyZoomChange();
-        },
-
-        /**
-         * Cleanup - remove event listeners
-         */
-        destroy(): void {
-            // Cancel any pending animation frames
-            if (pendingAnimationFrame !== null) {
-                cancelAnimationFrame(pendingAnimationFrame);
-                pendingAnimationFrame = null;
-                pendingUpdate = false;
-            }
-
-            svgElement.removeEventListener('wheel', handleWheel);
-            svgElement.removeEventListener('mousedown', handleMouseDown);
-            document.removeEventListener('mousemove', handleMouseMove);
-            document.removeEventListener('mouseup', handleMouseUp);
-            svgElement.style.cursor = '';
         }
     };
 
-    // Add a readonly transform property that uses createTransformObject
-    Object.defineProperty(handler, 'transform', {
-        get() {
-            return createTransformObject();
-        }
-    });
+    private handleMouseUp = (): void => {
+        if (!this.isPanning) return;
+        this.isPanning = false;
+        this.svgElement.style.cursor = this.interactionsEnabled ? 'grab' : 'not-allowed';
+        this.cancelPendingUpdate();
+        this.notifyZoomChange();
+    };
 
-    return handler as ZoomHandlerApi;
+    on(eventType: 'zoom', callback: (transform: ZoomCallbackTransform) => void): ZoomHandlerApi {
+        if (eventType === 'zoom' && !this.callbacks.includes(callback)) {
+            this.callbacks.push(callback);
+        }
+        return this;
+    }
+
+    getTransform(): PanZoomTransform {
+        return { ...this.transformState };
+    }
+
+    get transform(): ZoomCallbackTransform {
+        return this.createTransformObject();
+    }
+
+    reset(): void {
+        this.transformState = { k: 1, x: 0, y: 0 };
+        this.notifyZoomChange();
+    }
+
+    setInteractionsEnabled(enabled: boolean): void {
+        if (!enabled) this.cursorBeforeLock = this.svgElement.style.cursor;
+        this.interactionsEnabled = enabled;
+        if (!enabled && this.isPanning) {
+            this.isPanning = false;
+            this.cancelPendingUpdate();
+        }
+        this.svgElement.style.cursor = enabled ? (this.cursorBeforeLock || 'grab') : 'not-allowed';
+        if (enabled) this.cursorBeforeLock = '';
+    }
+
+    setTransform(newTransform: Partial<PanZoomTransform> & Pick<PanZoomTransform, 'k'>): void {
+        if (!newTransform || !Number.isFinite(newTransform.k)) {
+            throw new Error('Invalid transform: k must be a finite number');
+        }
+        this.cancelPendingUpdate();
+        this.transformState = {
+            k: this.clampZoom(newTransform.k),
+            x: Number.isFinite(newTransform.x) ? newTransform.x as number : 0,
+            y: Number.isFinite(newTransform.y) ? newTransform.y as number : 0
+        };
+        this.notifyZoomChange();
+    }
+
+    zoomBy(factor: number, centerX?: number, centerY?: number): void {
+        if (this.destroyed || !this.interactionsEnabled || !Number.isFinite(factor) || factor <= 0) return;
+        const center = this.getDefaultCenter();
+        const mouseX = centerX ?? center.x;
+        const mouseY = centerY ?? center.y;
+        const constrainedZoom = this.clampZoom(this.transformState.k * factor);
+        if (constrainedZoom === this.transformState.k) return;
+
+        const ratio = constrainedZoom / this.transformState.k;
+        this.transformState = {
+            k: constrainedZoom,
+            x: mouseX - (mouseX - this.transformState.x) * ratio,
+            y: mouseY - (mouseY - this.transformState.y) * ratio
+        };
+        this.cancelPendingUpdate();
+        this.notifyZoomChange();
+    }
+
+    zoomIn(centerX?: number, centerY?: number): void {
+        this.zoomBy(ZOOM.WHEEL_FACTOR, centerX, centerY);
+    }
+
+    zoomOut(centerX?: number, centerY?: number): void {
+        this.zoomBy(1 / ZOOM.WHEEL_FACTOR, centerX, centerY);
+    }
+
+    panBy(deltaX: number, deltaY: number): void {
+        if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) return;
+        this.transformState = {
+            k: this.transformState.k,
+            x: this.transformState.x + deltaX,
+            y: this.transformState.y + deltaY
+        };
+        this.notifyZoomChange();
+    }
+
+    fitArea(area: { min: { x: number; y: number }; width: number; height: number }, viewport?: { width: number; height: number }, padding = 0.1): void {
+        if (!area || !Number.isFinite(area.width) || !Number.isFinite(area.height) || area.width <= 0 || area.height <= 0) return;
+        if (!Number.isFinite(padding) || padding < 0 || padding > 1) return;
+        const viewportSize = viewport ?? this.getViewportSize();
+        if (viewportSize.width <= 0 || viewportSize.height <= 0) return;
+
+        const paddedWidth = area.width * (1 + padding * 2);
+        const paddedHeight = area.height * (1 + padding * 2);
+        const paddedMinX = area.min.x - area.width * padding;
+        const paddedMinY = area.min.y - area.height * padding;
+        const zoom = this.clampZoom(Math.min(viewportSize.width / paddedWidth, viewportSize.height / paddedHeight));
+        const centerX = paddedMinX + paddedWidth / 2;
+        const centerY = paddedMinY + paddedHeight / 2;
+        const panX = viewportSize.width / 2 - centerX * zoom;
+        const panY = viewportSize.height / 2 - centerY * zoom;
+        this.setTransform({ k: zoom, x: panX, y: panY });
+    }
+
+    fitPoints(points: Array<{ x: number; y: number }>, viewport?: { width: number; height: number }, padding = 0.1): void {
+        const finitePoints = points.filter(point => Number.isFinite(point.x) && Number.isFinite(point.y));
+        if (finitePoints.length === 0) return;
+        const minX = Math.min(...finitePoints.map(point => point.x));
+        const maxX = Math.max(...finitePoints.map(point => point.x));
+        const minY = Math.min(...finitePoints.map(point => point.y));
+        const maxY = Math.max(...finitePoints.map(point => point.y));
+        this.fitArea({
+            min: { x: minX, y: minY },
+            width: Math.max(maxX - minX, 40),
+            height: Math.max(maxY - minY, 40)
+        }, viewport, padding);
+    }
+
+    destroy(): void {
+        if (this.destroyed) return;
+        this.destroyed = true;
+        this.cancelPendingUpdate();
+        this.svgElement.removeEventListener('wheel', this.handleWheel);
+        this.svgElement.removeEventListener('mousedown', this.handleMouseDown);
+        document.removeEventListener('mousemove', this.handleMouseMove);
+        document.removeEventListener('mouseup', this.handleMouseUp);
+        this.svgElement.style.cursor = '';
+        this.callbacks.length = 0;
+    }
 }
 
-export default createZoomHandler;
+export function createZoomHandler(svgElement: SVGElement, zoomStore: ZoomStore, options: ZoomHandlerOptions = {}): ZoomHandlerApi {
+    return new ZoomHandler(svgElement, zoomStore, options);
+}
+
+export default ZoomHandler;

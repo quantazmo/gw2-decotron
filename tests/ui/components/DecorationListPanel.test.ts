@@ -381,6 +381,29 @@ describe('DecorationListPanel', () => {
             expect(updatedItems[0].classList.contains('selected')).toBe(true);
             expect(updatedItems[1].classList.contains('selected')).toBe(false);
         });
+
+        test('should scroll the most recently selected item into view', () => {
+            const layers = [
+                createLayer('l1', 'Layer 1', [
+                    createDecoration('d1', 'Tree'),
+                    createDecoration('d2', 'Bench')
+                ])
+            ];
+            appStore = createMockAppStore(layers);
+            new DecorationListPanel(container, appStore, selectionStore, eventBus);
+
+            const items = container.querySelectorAll('.decoration-list__item');
+            const firstScroll = vi.fn();
+            const secondScroll = vi.fn();
+            (items[0] as HTMLElement).scrollIntoView = firstScroll;
+            (items[1] as HTMLElement).scrollIntoView = secondScroll;
+
+            selectionStore.selectDecoration('d1');
+            selectionStore.toggleDecoration('d2');
+
+            expect(firstScroll).toHaveBeenCalledWith({ block: 'nearest' });
+            expect(secondScroll).toHaveBeenCalledWith({ block: 'nearest' });
+        });
     });
 
     describe('decoration item attributes', () => {
@@ -408,6 +431,19 @@ describe('DecorationListPanel', () => {
     });
 
     describe('decoration info layer changes', () => {
+        test('opens the info dialog for a decoration edit request from the map', () => {
+            const decoration = createDecoration('d1', 'Oak Tree');
+            const layers = [createLayer('l1', 'Layer One', [decoration])];
+            appStore = createMockAppStore(layers);
+            new DecorationListPanel(container, appStore, selectionStore, eventBus);
+
+            eventBus.publish('decoration:edit-requested', { decorationId: 'd1', layerId: 'l1' });
+
+            const dialog = document.querySelector('.decoration-info-dialog') as HTMLDialogElement;
+            expect(dialog.open).toBe(true);
+            expect(dialog.querySelector('.decoration-info-dialog__title')?.textContent).toBe('Oak Tree');
+        });
+
         test('should execute the undoable move command when a new layer is saved', async () => {
             const decoration = createDecoration('d1', 'Oak Tree');
             const layers = [

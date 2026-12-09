@@ -106,8 +106,18 @@ class DecorationListPanel {
             this.render(state);
         });
 
-        this.selectionStore.subscribe(() => {
+        this.selectionStore.subscribe((state) => {
             this._updateSelectionHighlights();
+            const selectedId = state.selectedIds[state.selectedIds.length - 1];
+            const selectedItem = Array.from(this._listContainer!.querySelectorAll('.decoration-list__item'))
+                .find(item => item.getAttribute('data-decoration-id') === selectedId);
+            selectedItem?.scrollIntoView({ block: 'nearest' });
+        });
+
+        this.eventBus.subscribe<{ decorationId: string; layerId: string }>('decoration:edit-requested', ({ decorationId, layerId }) => {
+            const layer = this.appStore.getState().layers?.find(candidate => candidate.id === layerId);
+            const decoration = layer && this._getLayerDecorations(layer).find(candidate => candidate.uid === decorationId);
+            if (decoration) this._decorationDoubleClick(decoration, layerId);
         });
     }
 

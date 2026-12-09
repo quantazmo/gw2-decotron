@@ -1,7 +1,6 @@
 import { scaleLinear, type LinearScale, type ZoomTransform } from './src/ui/scaleFactory';
-import { createZoomHandler } from './src/ui/ZoomHandler';
+import { createZoomHandler, ZoomHandler } from './src/ui/ZoomHandler';
 import { UI_LAYOUT, ZOOM } from './src/config/constants';
-import { ZoomCalculationService } from './src/domain/ZoomCalculationService';
 import { initializeApplication } from './src/initialization/ApplicationInitializer';
 import { zoomStore } from './src/ui/stores/ZoomStore';
 import { MapViewer } from './src/ui/components/MapViewer';
@@ -191,24 +190,8 @@ function isMapLoaded() {
  * @returns {{ width: number, height: number }}
  */
 function getChartContainerDimensions() {
-    const margin = {
-        top: UI_LAYOUT.MARGIN_TOP,
-        right: UI_LAYOUT.MARGIN_RIGHT,
-        bottom: UI_LAYOUT.MARGIN_BOTTOM,
-        left: UI_LAYOUT.MARGIN_LEFT
-    };
     const container = document.getElementById('map-container');
-    if (container) {
-        return {
-            width: container.clientWidth - margin.left - margin.right,
-            height: container.clientHeight - margin.top - margin.bottom
-        };
-    }
-    // Fallback (no DOM)
-    return {
-        width: window.innerWidth - margin.left - margin.right,
-        height: window.innerHeight - margin.top - margin.bottom
-    };
+    return ZoomHandler.getContainerDimensions(container);
 }
 
 /**
@@ -217,9 +200,13 @@ function getChartContainerDimensions() {
 // Store global zoom handler for reset functionality
 let globalZoomHandler: {
     reset: () => void;
-    getTransform: () => ZoomTransform;
+    getTransform: () => { k: number; x: number; y: number };
     setTransform: (transform: ZoomTransform) => void;
     setInteractionsEnabled: (enabled: boolean) => void;
+    zoomIn: (centerX?: number, centerY?: number) => void;
+    zoomOut: (centerX?: number, centerY?: number) => void;
+    fitArea: (area: { min: { x: number; y: number }; width: number; height: number }, viewport?: { width: number; height: number }, padding?: number) => void;
+    fitPoints: (points: Array<{ x: number; y: number }>, viewport?: { width: number; height: number }, padding?: number) => void;
 } | null = null;
 let moveSelectedActive = false;
 let moveSelectedPreviousTransform: ZoomTransform | null = null;
@@ -237,15 +224,6 @@ function resetZoomRefactored() {
         // Reset the zoom handler (it manages the actual zoom/pan)
         if (globalZoomHandler) {
             globalZoomHandler.reset();
-        }
-
-        // Reset ZoomStore if it's initialized
-        if (zoomStore && zoomStore.isInitialized()) {
-            try {
-                zoomStore.reset();
-            } catch (error) {
-                Logger.debug(FILENAME, 'ZoomStore reset skipped:', getErrorMessage(error));
-            }
         }
 
         // Publish event through EventBus if available
@@ -999,8 +977,8 @@ function initializeMapElements() {
 
 /**
  * Initialize zoom handler using native mouse and wheel events.
- * Uses the refactored createZoomHandler which integrates with ZoomStore
- * and ZoomCalculationService for proper state management.
+ * Uses the refactored ZoomHandler which integrates zoom, pan, fit, and ZoomStore
+ * state management in one class.
  * 
  * @param {SVGElement} svgElement - The SVG element to attach zoom to
  * @param {Object} margin - Margin object with top, right, bottom, left
@@ -1179,23 +1157,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 x: xZoomBase!(decoration.position.x),
                 y: yZoomBase!(decoration.position.y)
             })).filter((point: { x: number; y: number }) => Number.isFinite(point.x) && Number.isFinite(point.y));
-            if (points.length === 0) return;
-
-            const minX = Math.min(...points.map((point: { x: number; y: number }) => point.x));
-            const maxX = Math.max(...points.map((point: { x: number; y: number }) => point.x));
-            const minY = Math.min(...points.map((point: { x: number; y: number }) => point.y));
-            const maxY = Math.max(...points.map((point: { x: number; y: number }) => point.y));
-            const centerX = (minX + maxX) / 2;
-            const centerY = (minY + maxY) / 2;
-            const width = Math.max(maxX - minX, 40);
-            const height = Math.max(maxY - minY, 40);
-            const fit = ZoomCalculationService.calculateZoomToFitArea({
-                min: { x: centerX - width / 2, y: centerY - height / 2 },
-                width,
-                height
-            }, getChartContainerDimensions());
-
-            globalZoomHandler.setTransform({ k: fit.zoom, x: fit.pan.x, y: fit.pan.y });
+            globalZoomHandler.fitPoints(points, getChartContainerDimensions());
         });
         appContext.eventBus.subscribe('move:selected-start-requested', () => {
             if (!globalZoomHandler || !appContext || moveSelectedActive || patternInteractionActive()) return;
@@ -1293,22 +1255,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 x: xZoomBase!(position.x),
                 y: yZoomBase!(position.y)
             })).filter(point => Number.isFinite(point.x) && Number.isFinite(point.y));
-            if (points.length === 0) return;
-
-            const minX = Math.min(...points.map(point => point.x));
-            const maxX = Math.max(...points.map(point => point.x));
-            const minY = Math.min(...points.map(point => point.y));
-            const maxY = Math.max(...points.map(point => point.y));
-            const centerX = (minX + maxX) / 2;
-            const centerY = (minY + maxY) / 2;
-            const width = Math.max(maxX - minX, 40);
-            const height = Math.max(maxY - minY, 40);
-            const fit = ZoomCalculationService.calculateZoomToFitArea({
-                min: { x: centerX - width / 2, y: centerY - height / 2 },
-                width,
-                height
-            }, getChartContainerDimensions());
-            globalZoomHandler.setTransform({ k: fit.zoom, x: fit.pan.x, y: fit.pan.y });
+            globalZoomHandler.fitPoints(points, getChartContainerDimensions());
         };
         const updateExtendPatternPreview = (options: ExtendPatternOptions) => {
             if (!globalZoomHandler || !xZoomBase || !yZoomBase || options.method && options.method !== 'linear') return;
@@ -1548,35 +1495,11 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         appContext.eventBus.subscribe('zoom:in-requested', () => {
             if (!globalZoomHandler || moveSelectedActive || patternInteractionActive()) return;
-            const t = globalZoomHandler.getTransform();
-            const svgEl = document.getElementById('map-container')?.querySelector('svg');
-            if (!svgEl) return;
-            const rect = svgEl.getBoundingClientRect();
-            const cx = rect.width / 2;
-            const cy = rect.height / 2;
-            const factor = 1.2;
-            const newK = t.k * factor;
-            globalZoomHandler.setTransform({
-                k: newK,
-                x: cx - (cx - t.x) * factor,
-                y: cy - (cy - t.y) * factor
-            });
+            globalZoomHandler.zoomIn();
         });
         appContext.eventBus.subscribe('zoom:out-requested', () => {
             if (!globalZoomHandler || moveSelectedActive || patternInteractionActive()) return;
-            const t = globalZoomHandler.getTransform();
-            const svgEl = document.getElementById('map-container')?.querySelector('svg');
-            if (!svgEl) return;
-            const rect = svgEl.getBoundingClientRect();
-            const cx = rect.width / 2;
-            const cy = rect.height / 2;
-            const factor = 1 / 1.2;
-            const newK = t.k * factor;
-            globalZoomHandler.setTransform({
-                k: newK,
-                x: cx - (cx - t.x) * factor,
-                y: cy - (cy - t.y) * factor
-            });
+            globalZoomHandler.zoomOut();
         });
     }).catch((error) => {
         Logger.error(FILENAME, '❌ Architecture initialization failed:', error);

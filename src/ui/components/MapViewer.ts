@@ -846,6 +846,21 @@ class MapViewer {
                 panDragOccurred = false;
             }
         });
+
+        this.svgElement.addEventListener('dblclick', (e) => {
+            if (this._moveSelectedIds) return;
+
+            const target = e.target instanceof Element ? e.target : null;
+            const circle = target?.closest('[data-decoration-id]') ?? null;
+            const decorationId = circle?.getAttribute('data-decoration-id');
+            const layerId = circle?.closest('[data-layer-id]')?.getAttribute('data-layer-id');
+            if (!decorationId || !layerId) return;
+
+            const layer = this.currentLayers.find(candidate => candidate.id === layerId);
+            if (!layer?.isVisible) return;
+
+            this._eventBus?.publish('decoration:edit-requested', { decorationId, layerId });
+        });
     }
 
     /**
@@ -1630,6 +1645,7 @@ class MapViewer {
             helperElement.style.width = '10px';
             helperElement.style.height = '10px';
             helperElement.style.opacity = '0';
+            helperElement.style.pointerEvents = 'none';
             helperElement.style.zIndex = '9999';
             document.body.appendChild(helperElement);
 

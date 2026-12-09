@@ -693,6 +693,28 @@ describe('MapViewer', () => {
     });
 
     describe('decoration context menu', () => {
+        it('requests the decoration info dialog when a visible decoration is double-clicked', () => {
+            const svg = makeSvg();
+            const eventBus = { publish: vi.fn() };
+            const layer = {
+                id: 'layer-1',
+                name: 'Layer 1',
+                isVisible: true,
+                decorations: [{ uid: 'd1', id: 1, name: 'Oak', position: { x: 10, y: 10 } }]
+            };
+            const viewer = new MapViewer(svg, makeZoomStore(), makeAppStore({ layers: [layer] }), makeSelectionStore());
+            viewer.render({ map: makeMap(1), layers: [layer] });
+            viewer.setEventBus(eventBus);
+
+            viewer.decorationsGroup.querySelector('[data-decoration-id="d1"]')
+                .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+
+            expect(eventBus.publish).toHaveBeenCalledWith('decoration:edit-requested', {
+                decorationId: 'd1',
+                layerId: 'layer-1'
+            });
+        });
+
         it('offers matching selection actions and moves only to other layers', async () => {
             const svg = makeSvg();
             const selectionStore = {

@@ -10,6 +10,7 @@ import { ZoomStore } from './stores/ZoomStore.ts';
 import { EventBus } from './EventBus.ts';
 import { Layer } from '../domain/Layer.ts';
 import { Logger } from '../application/Logger.ts';
+import type { ZoomHandlerApi } from './ZoomHandler.ts';
 
 const FILENAME = 'eventBinders';
 
@@ -229,16 +230,19 @@ function bindLayerSelection(layerElement: HTMLElement, layerId: string, selectio
  * @param {HTMLElement} zoomOutButton - The zoom out button
  * @param {Object} zoomStore - The ZoomStore instance
  */
-function bindZoomControls(zoomInButton: HTMLElement | null, zoomOutButton: HTMLElement | null, zoomStore: ZoomStore): void {
+function bindZoomControls(zoomInButton: HTMLElement | null, zoomOutButton: HTMLElement | null, zoomStore: ZoomStore | ZoomHandlerApi): void {
+    const zoomHandler = 'zoomIn' in zoomStore ? zoomStore as ZoomHandlerApi : null;
     if (zoomInButton) {
         zoomInButton.addEventListener('click', () => {
-            zoomStore.zoom(1.2);
+            if (zoomHandler) zoomHandler.zoomIn();
+            else (zoomStore as ZoomStore).zoom(1.2);
         });
     }
 
     if (zoomOutButton) {
         zoomOutButton.addEventListener('click', () => {
-            zoomStore.zoom(0.8);
+            if (zoomHandler) zoomHandler.zoomOut();
+            else (zoomStore as ZoomStore).zoom(0.8);
         });
     }
 }
@@ -248,9 +252,13 @@ function bindZoomControls(zoomInButton: HTMLElement | null, zoomOutButton: HTMLE
  * @param {HTMLElement} resetButton - The reset zoom button
  * @param {Object} zoomStore - The ZoomStore instance
  */
-function bindResetZoomButton(resetButton: HTMLElement, zoomStore: ZoomStore): void {
+function bindResetZoomButton(resetButton: HTMLElement, zoomStore: ZoomStore | ZoomHandlerApi): void {
     resetButton.addEventListener('click', () => {
-        zoomStore.reset();
+        if ('getTransform' in zoomStore && 'reset' in zoomStore) {
+            zoomStore.reset();
+        } else {
+            (zoomStore as ZoomStore).reset();
+        }
     });
 }
 

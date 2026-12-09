@@ -328,6 +328,23 @@ export class ZoomStore {
     }
 
     /**
+     * Set a complete transform without changing scale objects or undo history.
+     * Used by native zoom/pan interactions to keep the store synchronized.
+     */
+    setTransform(transform: ZoomTransformState): void {
+        if (!transform || ![transform.scaleX, transform.scaleY, transform.translateX, transform.translateY].every(Number.isFinite)) {
+            throw new Error('Invalid ZoomStore transform');
+        }
+        this.transform = { ...transform };
+        this.emitter.emit('change', {
+            type: 'transform',
+            transform: { ...this.transform },
+            xZoom: this.xZoom,
+            yZoom: this.yZoom
+        });
+    }
+
+    /**
      * Save current state to history for undo
      * @private
      */
