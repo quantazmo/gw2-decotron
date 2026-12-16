@@ -33,29 +33,32 @@ async function loadTwoLayers(page) {
 
 test.describe('Move Decorations', () => {
 
-    test('select decorations and drag to another layer in Layer Panel', async ({ page }) => {
+    test('dragging a decoration from the list to another layer moves it', async ({ page }) => {
         await loadTwoLayers(page);
 
-        const circles = page.locator('svg .decorations [data-decoration-id]');
-        await expect(circles.first()).toBeVisible({ timeout: 5_000 });
-
-        // Click the first decoration to select it
-        await circles.first().evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
-        await expect(page.locator('svg .decorations .selected-decoration')).toHaveCount(1);
-
-        // Get the decoration ID and verify which layer it starts in
-        const decorationId = await circles.first().getAttribute('data-decoration-id');
+        const source = page.locator('.decoration-list__item').first();
+        await expect(source).toBeVisible();
+        const decorationId = await source.getAttribute('data-decoration-id');
+        const sourceLayerId = await source.getAttribute('data-layer-id');
         expect(decorationId).toBeTruthy();
+        expect(sourceLayerId).toBeTruthy();
 
-        // Get the second layer row element for drop target
         const layerItems = page.locator('#layers-list .layer-item');
         const secondLayer = layerItems.nth(1);
         await expect(secondLayer).toBeVisible();
-
-        // Simulate drag by dispatching dataTransfer events manually
-        // (Playwright drag-and-drop between SVG and HTML is complex)
         const targetLayerId = await secondLayer.getAttribute('data-layer-id');
         expect(targetLayerId).toBeTruthy();
+        expect(targetLayerId).not.toBe(sourceLayerId);
+
+        await source.dragTo(secondLayer);
+
+        const movedDecoration = page.locator(
+            `#map-container svg .decorations [data-layer-id="${targetLayerId}"] [data-decoration-id="${decorationId}"]`
+        );
+        await expect(movedDecoration).toHaveCount(1, { timeout: 5_000 });
+        await expect(page.locator(
+            `#map-container svg .decorations [data-layer-id="${sourceLayerId}"] [data-decoration-id="${decorationId}"]`
+        )).toHaveCount(0);
     });
 
     test('right-click on selected decoration shows context menu', async ({ page }) => {
@@ -119,7 +122,10 @@ test.describe('Move Decorations', () => {
         );
         const targetCountBefore = await targetDecorations.count();
 
-        await source.click({ button: 'right', force: true });
+        await source.evaluate(element => {
+            element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }));
+        });
         const contextMenu = page.locator('.context-menu:not(.context-menu--submenu)');
         await expect(contextMenu).toBeVisible({ timeout: 3_000 });
         await contextMenu.getByRole('menuitem', { name: 'Copy to' }).hover();
@@ -162,6 +168,72 @@ test.describe('Move Decorations', () => {
             .toHaveCount(1);
     });
 
+    test('map context menu moves a decoration to an existing layer', async ({ page }) => {
+        await loadTwoLayers(page);
+
+        const source = page.locator('#map-container svg .decorations [data-decoration-id]').first();
+        await expect(source).toBeVisible();
+        const sourceId = await source.getAttribute('data-decoration-id');
+        const sourceLayerId = await source.evaluate(element =>
+            element.closest('[data-layer-id]')?.getAttribute('data-layer-id')
+        );
+        const targetLayer = page.locator('#layers-list .layer-item').nth(1);
+        const targetLayerId = await targetLayer.getAttribute('data-layer-id');
+        const targetLayerName = await targetLayer.locator('.layer-name').textContent();
+        expect(sourceId).toBeTruthy();
+        expect(sourceLayerId).toBeTruthy();
+        expect(targetLayerId).toBeTruthy();
+        expect(targetLayerId).not.toBe(sourceLayerId);
+
+        await source.evaluate(element => {
+            element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            element.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }));
+        });
+        const contextMenu = page.locator('.context-menu:not(.context-menu--submenu)');
+        await expect(contextMenu).toBeVisible({ timeout: 3_000 });
+        await contextMenu.getByRole('menuitem', { name: 'Move to Layer' }).hover();
+
+        const submenu = page.locator('.context-menu--submenu');
+        await expect(submenu).toBeVisible({ timeout: 3_000 });
+        await submenu.getByRole('menuitem', { name: targetLayerName.trim(), exact: true }).click();
+
+        await expect(page.locator(
+            `#map-container svg .decorations [data-layer-id="${targetLayerId}"] [data-decoration-id="${sourceId}"]`
+        )).toHaveCount(1, { timeout: 5_000 });
+        await expect(page.locator(
+            `#map-container svg .decorations [data-layer-id="${sourceLayerId}"] [data-decoration-id="${sourceId}"]`
+        )).toHaveCount(0);
+    });
+
+    test('decoration-list context menu moves selected decorations to a new layer', async ({ page }) => {
+        await loadTwoLayers(page);
+
+        const layers = page.locator('#layers-list .layer-item');
+        const layerCountBefore = await layers.count();
+        const source = page.locator('.decoration-list__item').first();
+        await expect(source).toBeVisible();
+        const sourceId = await source.getAttribute('data-decoration-id');
+        const sourceLayerId = await source.getAttribute('data-layer-id');
+
+        await source.click({ button: 'right' });
+        const contextMenu = page.locator('.context-menu:not(.context-menu--submenu)');
+        await expect(contextMenu).toBeVisible({ timeout: 3_000 });
+        await contextMenu.getByRole('menuitem', { name: 'Move to Layer' }).hover();
+
+        const submenu = page.locator('.context-menu--submenu');
+        await expect(submenu).toBeVisible({ timeout: 3_000 });
+        await submenu.getByRole('menuitem', { name: 'New Layer', exact: true }).click();
+
+        await expect(layers).toHaveCount(layerCountBefore + 1, { timeout: 5_000 });
+        const newLayerId = await layers.last().getAttribute('data-layer-id');
+        await expect(page.locator(
+            `#map-container svg .decorations [data-layer-id="${newLayerId}"] [data-decoration-id="${sourceId}"]`
+        )).toHaveCount(1, { timeout: 5_000 });
+        await expect(page.locator(
+            `#map-container svg .decorations [data-layer-id="${sourceLayerId}"] [data-decoration-id="${sourceId}"]`
+        )).toHaveCount(0);
+    });
+
     test('Escape closes context menu', async ({ page }) => {
         await loadTwoLayers(page);
 
@@ -180,22 +252,40 @@ test.describe('Move Decorations', () => {
         await expect(contextMenu).not.toBeVisible({ timeout: 3_000 });
     });
 
-    test('Ctrl+Z undoes a move operation (undo/redo integration)', async ({ page }) => {
+    test('Ctrl+2 moves a selected decoration and Ctrl+Z/Ctrl+Y restore it', async ({ page }) => {
         await loadTwoLayers(page);
 
-        // Count decorations before any operation
-        const circlesBefore = page.locator('svg .decorations [data-decoration-id]');
-        const countBefore = await circlesBefore.count();
-        expect(countBefore).toBeGreaterThan(0);
+        const source = page.locator('.decoration-list__item').first();
+        await expect(source).toBeVisible();
+        const sourceId = await source.getAttribute('data-decoration-id');
+        const sourceLayerId = await source.getAttribute('data-layer-id');
+        await source.click();
 
-        // The undo toolbar button should be disabled when there's nothing to undo
-        // after loading (undo history was cleared on map switch if applicable)
-        // This verifies the undo infrastructure is wired correctly  
-        const undoBtn = page.locator('[data-action="undo"]');
-        if (await undoBtn.count() > 0) {
-            // Undo button exists in the UI
-            await expect(undoBtn).toBeVisible();
-        }
+        const targetLayer = page.locator('#layers-list .layer-item').nth(1);
+        const targetLayerId = await targetLayer.getAttribute('data-layer-id');
+        expect(sourceId).toBeTruthy();
+        expect(targetLayerId).toBeTruthy();
+
+        await page.keyboard.press('Control+2');
+        await expect(page.locator(
+            `#map-container svg .decorations [data-layer-id="${targetLayerId}"] [data-decoration-id="${sourceId}"]`
+        )).toHaveCount(1, { timeout: 5_000 });
+        await expect(page.locator(
+            `#map-container svg .decorations [data-layer-id="${sourceLayerId}"] [data-decoration-id="${sourceId}"]`
+        )).toHaveCount(0);
+
+        await page.keyboard.press('Control+z');
+        await expect(page.locator(
+            `#map-container svg .decorations [data-layer-id="${sourceLayerId}"] [data-decoration-id="${sourceId}"]`
+        )).toHaveCount(1, { timeout: 5_000 });
+        await expect(page.locator(
+            `#map-container svg .decorations [data-layer-id="${targetLayerId}"] [data-decoration-id="${sourceId}"]`
+        )).toHaveCount(0);
+
+        await page.keyboard.press('Control+y');
+        await expect(page.locator(
+            `#map-container svg .decorations [data-layer-id="${targetLayerId}"] [data-decoration-id="${sourceId}"]`
+        )).toHaveCount(1, { timeout: 5_000 });
     });
 
     test('move mode keeps originals in place and drags a center marker preview', async ({ page }) => {
@@ -255,5 +345,69 @@ test.describe('Move Decorations', () => {
         await expect.poll(() => selectedDecoration.getAttribute('cx')).not.toBe(originalXAfterZoom);
         await expect(offsetInputs.nth(0)).toHaveValue(offsetBeforeNavigation[0]);
         await expect(offsetInputs.nth(1)).toHaveValue(offsetBeforeNavigation[1]);
+    });
+
+    test('move mode cancel restores the selected decorations', async ({ page }) => {
+        await loadLayout(page);
+
+        const decoration = page.locator('#map-container svg .decorations [data-decoration-id]:visible').first();
+        await expect(decoration).toBeVisible({ timeout: 5_000 });
+        await decoration.evaluate(element =>
+            element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+        );
+        await expect(page.locator('#map-container svg .decorations .selected-decoration')).toHaveCount(1);
+        const originalId = await page.locator('#map-container svg .decorations .selected-decoration')
+            .first().getAttribute('data-decoration-id');
+        const selectedDecoration = page.locator(
+            `#map-container svg .decorations [data-decoration-id="${originalId}"]`
+        );
+        await page.locator('[data-action="ribbon-move-selected"]').click();
+        await expect(page.locator('.move-selected-center-marker')).toHaveCount(1);
+        const positionBeforePreviewChange = {
+            cx: await selectedDecoration.getAttribute('cx'),
+            cy: await selectedDecoration.getAttribute('cy')
+        };
+        const xInput = page.locator('.move-position-input[data-axis="x"]');
+        await xInput.fill('25');
+        await expect(page.locator(`.move-selected-previews [data-preview-source-id="${originalId}"]`))
+            .not.toHaveAttribute('cx', positionBeforePreviewChange.cx);
+
+        await page.locator('.create-panel-cancel').click();
+        await expect(page.locator('.move-selected-center-marker')).toHaveCount(0);
+        await expect(selectedDecoration).toHaveAttribute('cx', positionBeforePreviewChange.cx);
+        await expect(selectedDecoration).toHaveAttribute('cy', positionBeforePreviewChange.cy);
+    });
+
+    test('move mode can copy selected decorations to another layer', async ({ page }) => {
+        await loadTwoLayers(page);
+
+        const source = page.locator('.decoration-list__item').first();
+        await expect(source).toBeVisible();
+        const sourceId = await source.getAttribute('data-decoration-id');
+        const sourceLayerId = await source.getAttribute('data-layer-id');
+        await source.click();
+
+        const targetLayer = page.locator('#layers-list .layer-item').nth(1);
+        const targetLayerId = await targetLayer.getAttribute('data-layer-id');
+        const targetCountBefore = await page.locator(
+            `#map-container svg .decorations [data-layer-id="${targetLayerId}"] [data-decoration-id]`
+        ).count();
+
+        await page.locator('[data-action="ribbon-move-selected"]').click();
+        await expect(page.locator(`.move-selected-previews [data-preview-source-id="${sourceId}"]`)).toHaveCount(1);
+        await page.locator('.move-as-copy-input').check();
+        await page.locator('.move-copy-target-select').selectOption(targetLayerId);
+        await page.locator('.move-position-input[data-axis="x"]').fill('25');
+        await page.locator('.move-position-input[data-axis="y"]').fill('15');
+        await page.locator('.move-position-input[data-axis="z"]').fill('0');
+        await page.locator('.create-panel-save').click();
+
+        await expect(page.locator(
+            `#map-container svg .decorations [data-layer-id="${sourceLayerId}"] [data-decoration-id="${sourceId}"]`
+        )).toHaveCount(1, { timeout: 5_000 });
+        await expect.poll(() => page.locator(
+            `#map-container svg .decorations [data-layer-id="${targetLayerId}"] [data-decoration-id]`
+        ).count()).toBe(targetCountBefore + 1);
+        await expect(page.locator('.move-selected-center-marker')).toHaveCount(0);
     });
 });

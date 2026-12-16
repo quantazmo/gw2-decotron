@@ -310,3 +310,92 @@ test('extends two selected decorations along an arc', async ({ page }) => {
     await expect(secondDecoration).toHaveAttribute('cx', originalSecondPosition.cx);
     await expect(secondDecoration).toHaveAttribute('cy', originalSecondPosition.cy);
 });
+
+test('fill button requires exactly two decorations of the same type', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('body[data-app-ready]', { state: 'attached', timeout: 15_000 });
+    await page.locator('#file-input').setInputFiles(HOMESTEAD_XML);
+    await expect(page.locator('.decoration-list__item').first()).toBeVisible({ timeout: 10_000 });
+
+    const fillButton = page.locator('[data-action="ribbon-fill-decorations"]');
+    await expect(fillButton).toBeDisabled();
+
+    const items = page.locator('.decoration-list__item');
+    const names = await page.locator('.decoration-list__item-name').allTextContents();
+    const secondIndex = names.findIndex((name, index) => names.indexOf(name) < index);
+    if (secondIndex < 0) {
+        test.skip('The loaded layout has no repeated decoration names');
+        return;
+    }
+    const firstIndex = names.indexOf(names[secondIndex]);
+    await items.nth(firstIndex).click();
+    await expect(page.locator('[data-action="ribbon-extend-decorations"]')).toBeEnabled();
+    await expect(fillButton).toBeDisabled();
+
+    await items.nth(secondIndex).click({ modifiers: ['Control'] });
+    await expect(fillButton).toBeEnabled();
+});
+
+test('canceling fill removes previews and creates no decorations', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('body[data-app-ready]', { state: 'attached', timeout: 15_000 });
+    await page.locator('#file-input').setInputFiles(HOMESTEAD_XML);
+    await expect(page.locator('.decoration-list__item').first()).toBeVisible({ timeout: 10_000 });
+
+    const items = page.locator('.decoration-list__item');
+    const names = await page.locator('.decoration-list__item-name').allTextContents();
+    const secondIndex = names.findIndex((name, index) => names.indexOf(name) < index);
+    if (secondIndex < 0) {
+        test.skip('The loaded layout has no repeated decoration names');
+        return;
+    }
+    const firstIndex = names.indexOf(names[secondIndex]);
+    await items.nth(firstIndex).click();
+    await items.nth(secondIndex).click({ modifiers: ['Control'] });
+
+    const decorations = page.locator('#map-container svg .decorations [data-decoration-id]');
+    const countBefore = await decorations.count();
+    await page.locator('[data-action="ribbon-fill-decorations"]').click();
+    await page.locator('.fill-pattern-count-input').fill('4');
+    await expect(page.locator('.extend-pattern-previews .extend-pattern-preview')).toHaveCount(4);
+
+    await page.locator('.extend-pattern-panel-content .create-panel-cancel').click();
+    await expect(page.locator('.extend-pattern-previews .extend-pattern-preview')).toHaveCount(0);
+    await expect(decorations).toHaveCount(countBefore);
+});
+
+test('invalid pattern counts reset to one without creating decorations', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('body[data-app-ready]', { state: 'attached', timeout: 15_000 });
+    await page.locator('#file-input').setInputFiles(HOMESTEAD_XML);
+    await expect(page.locator('.decoration-list__item').first()).toBeVisible({ timeout: 10_000 });
+
+    const items = page.locator('.decoration-list__item');
+    const names = await page.locator('.decoration-list__item-name').allTextContents();
+    const secondIndex = names.findIndex((name, index) => names.indexOf(name) < index);
+    if (secondIndex < 0) {
+        test.skip('The loaded layout has no repeated decoration names');
+        return;
+    }
+    const firstIndex = names.indexOf(names[secondIndex]);
+    await items.nth(firstIndex).click();
+    await items.nth(secondIndex).click({ modifiers: ['Control'] });
+
+    const decorations = page.locator('#map-container svg .decorations [data-decoration-id]');
+    const countBefore = await decorations.count();
+
+    await page.locator('[data-action="ribbon-fill-decorations"]').click();
+    const fillCount = page.locator('.fill-pattern-count-input');
+    await fillCount.fill('0');
+    await page.locator('.extend-pattern-panel-content .create-panel-save').click();
+    await expect(fillCount).toHaveValue('1');
+    await expect(decorations).toHaveCount(countBefore);
+    await page.locator('.extend-pattern-panel-content .create-panel-cancel').click();
+
+    await page.locator('[data-action="ribbon-extend-decorations"]').click();
+    const extendCount = page.locator('.extend-pattern-count-input');
+    await extendCount.fill('-1');
+    await page.locator('.extend-pattern-panel-content .create-panel-save').click();
+    await expect(extendCount).toHaveValue('1');
+    await expect(decorations).toHaveCount(countBefore);
+});
