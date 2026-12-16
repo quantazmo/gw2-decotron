@@ -82,7 +82,7 @@ export class CreatePanel {
         content.className = 'create-panel-content';
         const message = document.createElement('p');
         message.className = 'create-panel-hint';
-        message.textContent = 'Pan the map or enter an offset for the selected decorations.';
+        message.textContent = 'Drag the center marker to position the preview. Pan or zoom the map to navigate, or enter an offset.';
         const fields = document.createElement('div');
         fields.className = 'move-position-fields';
         (['x', 'y', 'z'] as const).forEach(axis => {

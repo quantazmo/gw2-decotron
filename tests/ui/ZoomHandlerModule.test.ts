@@ -62,6 +62,14 @@ describe('createZoomHandler', () => {
         });
     });
 
+    describe('fitPoints', () => {
+        it('centers a single point in the viewport', () => {
+            handler.fitPoints([{ x: 300, y: 200 }], { width: 800, height: 600 });
+
+            expect(handler.getTransform()).toEqual({ k: 12.5, x: -3350, y: -2200 });
+        });
+    });
+
     describe('transform property', () => {
         it('exposes transform with k, x, y', () => {
             const t = handler.transform;

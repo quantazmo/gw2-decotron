@@ -57,8 +57,6 @@ class DecorationListPanel {
     _listContainer?: HTMLElement;
     /** Current sort mode: 'oldest' | 'newest' | 'az' | 'za' */
     _sortMode: SortMode = 'oldest';
-    /** Listen for toggle events dispatched by DockRegion's search button */
-    _searchToggleHandler: EventListener = () => this._toggleSearch();
     /** Listen for sort events dispatched by DockRegion's sort button */
     _sortHandler!: EventListener;
 
@@ -80,7 +78,7 @@ class DecorationListPanel {
     initialize(): void {
         addClass(this.container, 'decoration-list-panel');
 
-        // Search bar (hidden by default)
+        // Search bar
         this._searchBar = this._createSearchBar();
         this.container.appendChild(this._searchBar);
 
@@ -88,8 +86,6 @@ class DecorationListPanel {
             className: 'decoration-list__scroll-container',
             parent: this.container
         });
-
-        document.addEventListener('decoration-list:toggle-search', this._searchToggleHandler);
 
         this._sortHandler = (event) => {
             const { mode } = (event as CustomEvent<{ mode: SortMode }>).detail;
@@ -284,32 +280,12 @@ class DecorationListPanel {
         const bar = createElement('div', {
             className: 'decoration-search-bar'
         });
-        addInputElement(bar, 'Filter decorations', 200, (value?: string) => {
+        addInputElement(bar, 'Search decorations', 200, (value?: string) => {
             this._searchText = value ?? '';
             this.render(this.appStore.getState());
         });
 
         return bar;
-    }
-
-    /**
-     * Toggle the search bar visibility.
-     */
-    private _toggleSearch(): void {
-        if (!this._searchBar) return;
-        const isVisible = this._searchBar.classList.contains('visible');
-        if (isVisible) {
-            this._searchBar.classList.remove('visible');
-            this._searchText = '';
-            this.render(this.appStore.getState());
-        } else {
-            const input = this._searchBar.querySelector('input');
-            if (input) {
-                input.value = '';
-                this._searchBar.classList.add('visible');
-                input.focus();
-            }
-        }
     }
 
     /**

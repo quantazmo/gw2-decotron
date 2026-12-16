@@ -308,33 +308,6 @@ test.describe('Fit Default Zoom to Map Display Area', () => {
         });
     });
 
-    test('map 0 renders as a solid square without gaps or overlap at every zoom level', async ({ page }) => {
-        await page.goto('/?layout=/samples/Test.xml');
-        await page.waitForSelector('body[data-app-ready]', { state: 'attached', timeout: 15_000 });
-        await expect(page.locator('#map-container .raster-tile')).toHaveCount(4, { timeout: 15_000 });
-
-        await page.locator('[data-action="ribbon-fit"]').click();
-
-        const container = await page.locator('#map-container').boundingBox();
-        expect(container).not.toBeNull();
-
-        await page.mouse.move(
-            container.x + container.width / 2,
-            container.y + container.height / 2
-        );
-
-        for (let zoomStep = 0; zoomStep <= 20; zoomStep++) {
-            const colorVariation = await getMockTileJunctionColorVariation(page);
-            expect(colorVariation).not.toBeNull();
-            expect(colorVariation).toBeLessThanOrEqual(2);
-
-            if (zoomStep < 20) {
-                await page.mouse.wheel(0, -100);
-                await page.waitForTimeout(40);
-            }
-        }
-    });
-
     test("Hearth's Glow tile bounds use the decoration x/y scales at every zoom level", async ({ page }) => {
         await page.goto('/');
         await page.waitForSelector('body[data-app-ready]', { state: 'attached', timeout: 15_000 });

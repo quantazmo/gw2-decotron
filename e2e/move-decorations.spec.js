@@ -197,4 +197,63 @@ test.describe('Move Decorations', () => {
             await expect(undoBtn).toBeVisible();
         }
     });
+
+    test('move mode keeps originals in place and drags a center marker preview', async ({ page }) => {
+        await loadLayout(page);
+
+        const decoration = page.locator('#map-container svg .decorations [data-decoration-id]:visible').first();
+        await expect(decoration).toBeVisible({ timeout: 5_000 });
+        await decoration.evaluate(element => element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+        await expect(page.locator('#map-container svg .decorations .selected-decoration')).toHaveCount(1);
+        const selectedDecoration = page.locator('#map-container svg .decorations .selected-decoration').first();
+        const decorationId = await selectedDecoration.getAttribute('data-decoration-id');
+
+        await page.locator('[data-action="ribbon-move-selected"]').click();
+        const marker = page.locator('.move-selected-center-marker');
+        await expect(marker).toHaveCount(1);
+        const preview = page.locator(`.move-selected-previews [data-preview-source-id="${decorationId}"]`);
+        await expect(preview).toHaveCount(1);
+        const originalPosition = {
+            x: await selectedDecoration.getAttribute('cx'),
+            y: await selectedDecoration.getAttribute('cy')
+        };
+        const markerBox = await marker.boundingBox();
+        expect(markerBox).not.toBeNull();
+
+        await page.mouse.move(markerBox.x + markerBox.width / 2, markerBox.y + markerBox.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(markerBox.x + markerBox.width / 2 + 40, markerBox.y + markerBox.height / 2 + 25, { steps: 3 });
+        await page.mouse.up();
+
+        await expect(preview).toHaveCount(1);
+        await expect(selectedDecoration).toHaveAttribute('cx', originalPosition.x);
+        await expect(selectedDecoration).toHaveAttribute('cy', originalPosition.y);
+        await expect(preview).not.toHaveAttribute('cx', originalPosition.x);
+        await expect(preview).not.toHaveAttribute('cy', originalPosition.y);
+
+        const offsetInputs = page.locator('.move-position-input');
+        const offsetBeforeNavigation = await Promise.all([
+            offsetInputs.nth(0).inputValue(),
+            offsetInputs.nth(1).inputValue()
+        ]);
+        const separationBeforeZoom = Math.abs(
+            Number(await preview.getAttribute('cx')) - Number(await selectedDecoration.getAttribute('cx'))
+        );
+        const zoomIn = page.locator('[data-action="ribbon-zoom-in"]');
+        await expect(zoomIn).toBeEnabled();
+        await zoomIn.click();
+        await expect.poll(async () => Math.abs(
+            Number(await preview.getAttribute('cx')) - Number(await selectedDecoration.getAttribute('cx'))
+        )).toBeGreaterThan(separationBeforeZoom);
+
+        const svgBox = await page.locator('#map-container svg').boundingBox();
+        const originalXAfterZoom = await selectedDecoration.getAttribute('cx');
+        await page.mouse.move(svgBox.x + svgBox.width - 30, svgBox.y + svgBox.height - 30);
+        await page.mouse.down();
+        await page.mouse.move(svgBox.x + svgBox.width - 60, svgBox.y + svgBox.height - 60, { steps: 2 });
+        await page.mouse.up();
+        await expect.poll(() => selectedDecoration.getAttribute('cx')).not.toBe(originalXAfterZoom);
+        await expect(offsetInputs.nth(0)).toHaveValue(offsetBeforeNavigation[0]);
+        await expect(offsetInputs.nth(1)).toHaveValue(offsetBeforeNavigation[1]);
+    });
 });

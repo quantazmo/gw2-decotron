@@ -47,7 +47,7 @@ export class DockRegion {
         titleText.textContent = this.label;
         titleBar.appendChild(titleText);
 
-        // Search and sort buttons for the decoration list panel (right of title)
+        // Sort button for the decoration list panel (right of title)
         if (this.panelId === 'decorationList') {
             // Sort button
             const sortBtn = document.createElement('button');
@@ -120,26 +120,6 @@ export class DockRegion {
             });
 
             titleBar.appendChild(sortBtn);
-
-            // Search button
-            const searchBtn = document.createElement('button');
-            searchBtn.className = 'dock-region-title-search-btn';
-            searchBtn.title = 'Toggle search';
-            searchBtn.setAttribute('aria-label', 'Toggle decoration search');
-            searchBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`;
-
-            // Reflect active state from DOM on each render
-            const isActive = this.contentElement &&
-                this.contentElement.querySelector('.decoration-search-bar.visible');
-            if (isActive) searchBtn.classList.add('active');
-
-            searchBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                document.dispatchEvent(new CustomEvent('decoration-list:toggle-search'));
-                searchBtn.classList.toggle('active');
-            });
-
-            titleBar.appendChild(searchBtn);
         }
 
         // Content area

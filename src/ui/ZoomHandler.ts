@@ -187,6 +187,7 @@ export class ZoomHandler implements ZoomHandlerApi {
     private handleMouseDown = (event: MouseEvent): void => {
         if (this.destroyed || !this.interactionsEnabled) return;
         if (event.button !== 0 && event.button !== 1) return;
+        if (event.target instanceof Element && event.target.closest('[data-pattern-center], [data-move-center]')) return;
 
         this.isPanning = true;
         this.panStartX = event.clientX;
@@ -336,10 +337,15 @@ export class ZoomHandler implements ZoomHandlerApi {
         const maxX = Math.max(...finitePoints.map(point => point.x));
         const minY = Math.min(...finitePoints.map(point => point.y));
         const maxY = Math.max(...finitePoints.map(point => point.y));
+        const width = Math.max(maxX - minX, 40);
+        const height = Math.max(maxY - minY, 40);
         this.fitArea({
-            min: { x: minX, y: minY },
-            width: Math.max(maxX - minX, 40),
-            height: Math.max(maxY - minY, 40)
+            min: {
+                x: (minX + maxX - width) / 2,
+                y: (minY + maxY - height) / 2
+            },
+            width,
+            height
         }, viewport, padding);
     }
 

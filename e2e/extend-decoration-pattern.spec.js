@@ -18,13 +18,24 @@ test('extends one selected decoration using the configured position step', async
     const decorations = page.locator('#map-container svg .decorations [data-decoration-id]');
     const countBefore = await decorations.count();
     await page.locator('.decoration-list__item').first().click();
+    const selectedDecoration = decorations.first();
 
     const extendButton = page.locator('[data-action="ribbon-extend-decorations"]');
     await expect(extendButton).toBeEnabled();
     await extendButton.click();
+    const positionAfterEntry = {
+        x: await selectedDecoration.getAttribute('cx'),
+        y: await selectedDecoration.getAttribute('cy')
+    };
 
-    await page.locator('[data-role="step"][data-group="position"][data-axis="x"]').fill('100');
+    const xStep = page.locator('[data-role="step"][data-group="position"][data-axis="x"]');
+    await xStep.fill('0');
     await page.locator('.extend-pattern-count-input').fill('1');
+    await expect(selectedDecoration).toHaveAttribute('cx', positionAfterEntry.x);
+    await expect(selectedDecoration).toHaveAttribute('cy', positionAfterEntry.y);
+
+    await xStep.fill('1000000');
+    await expect.poll(() => selectedDecoration.getAttribute('cx')).not.toBe(positionAfterEntry.x);
     const guideLine = page.locator('.extend-pattern-guide-line');
     await expect(guideLine).toHaveCount(1);
     await expect(guideLine).toHaveCSS('stroke', 'rgb(255, 209, 102)');
@@ -57,29 +68,57 @@ test('extends two selected decorations of the same type', async ({ page }) => {
 
     const decorations = page.locator('#map-container svg .decorations [data-decoration-id]');
     const countBefore = await decorations.count();
+    const firstCircle = page.locator(`#map-container svg .decorations [data-decoration-id="${firstId}"]`);
+    const secondCircle = page.locator(`#map-container svg .decorations [data-decoration-id="${secondId}"]`);
+    const separationBeforeFit = Math.hypot(
+        Number(await firstCircle.getAttribute('cx')) - Number(await secondCircle.getAttribute('cx')),
+        Number(await firstCircle.getAttribute('cy')) - Number(await secondCircle.getAttribute('cy'))
+    );
     await items.nth(firstIndex).click();
     await items.nth(secondIndex).click({ modifiers: ['Control'] });
 
     const extendButton = page.locator('[data-action="ribbon-extend-decorations"]');
     await expect(extendButton).toBeEnabled();
     await extendButton.click();
+    const zoomInButton = page.locator('[data-action="ribbon-zoom-in"]');
+    await expect(zoomInButton).toBeEnabled();
     const swapButton = page.locator('.extend-pattern-swap-start-button');
     await expect(swapButton).toBeVisible();
 
-    const firstCircle = page.locator(`#map-container svg .decorations [data-decoration-id="${firstId}"]`);
-    const secondCircle = page.locator(`#map-container svg .decorations [data-decoration-id="${secondId}"]`);
     const offsetX = page.locator('[data-role="step"][data-group="position"][data-axis="x"]');
     const movedPreview = page.locator('[data-preview-source-id]');
     await expect(movedPreview).toHaveAttribute('data-preview-source-id', secondId);
     await expect(secondCircle).toHaveClass(/extend-pattern-source-hidden/);
-    const initialSeparation = Math.abs(
-        Number(await movedPreview.getAttribute('cx')) - Number(await firstCircle.getAttribute('cx'))
+    const fittedSeparation = Math.hypot(
+        Number(await movedPreview.getAttribute('cx')) - Number(await firstCircle.getAttribute('cx')),
+        Number(await movedPreview.getAttribute('cy')) - Number(await firstCircle.getAttribute('cy'))
     );
+    expect(fittedSeparation).toBeGreaterThan(separationBeforeFit);
 
+    await zoomInButton.click();
+    await expect.poll(async () => Math.hypot(
+        Number(await movedPreview.getAttribute('cx')) - Number(await firstCircle.getAttribute('cx')),
+        Number(await movedPreview.getAttribute('cy')) - Number(await firstCircle.getAttribute('cy'))
+    )).toBeGreaterThan(fittedSeparation);
+
+    const svgBox = await page.locator('#map-container svg').boundingBox();
+    const panStartX = svgBox.x + svgBox.width - 30;
+    const panStartY = svgBox.y + svgBox.height - 30;
+    const circleXBeforePan = await firstCircle.getAttribute('cx');
+    await page.mouse.move(panStartX, panStartY);
+    await page.mouse.down();
+    await page.mouse.move(panStartX - 40, panStartY - 30, { steps: 2 });
+    await page.mouse.up();
+    await expect.poll(() => firstCircle.getAttribute('cx')).not.toBe(circleXBeforePan);
+
+    const initialStepSeparation = Math.hypot(
+        Number(await movedPreview.getAttribute('cx')) - Number(await firstCircle.getAttribute('cx')),
+        Number(await movedPreview.getAttribute('cy')) - Number(await firstCircle.getAttribute('cy'))
+    );
     await offsetX.fill('777');
     await expect.poll(async () => Math.abs(
         Number(await movedPreview.getAttribute('cx')) - Number(await firstCircle.getAttribute('cx'))
-    )).not.toBe(initialSeparation);
+    )).not.toBe(initialStepSeparation);
     await swapButton.click();
     await expect(movedPreview).toHaveAttribute('data-preview-source-id', firstId);
     await expect(firstCircle).toHaveClass(/extend-pattern-source-hidden/);
@@ -130,6 +169,7 @@ test('fills evenly spaced decorations between two selected decorations', async (
         Number(await firstCircle.getAttribute('cx')) - Number(await secondCircle.getAttribute('cx'))
     );
     await fillButton.click();
+    await expect(page.locator('[data-action="ribbon-zoom-in"]')).toBeEnabled();
     await page.locator('.fill-pattern-count-input').fill('3');
 
     const firstX = Number(await firstCircle.getAttribute('cx'));
@@ -195,14 +235,26 @@ test('fills decorations along an editable, draggable arc', async ({ page }) => {
     await page.locator('[data-action="ribbon-zoom-out"]').click();
     await expect.poll(async () => Math.abs(await getSeparation() - initialSeparation)).toBeLessThan(1);
     await page.locator('[data-action="ribbon-zoom-in"]').click();
-    const zoomedBeforeDrag = await getSeparation();
-    const fixedX = await fixedDecoration.getAttribute('cx');
-    const fixedY = await fixedDecoration.getAttribute('cy');
 
     const marker = page.locator('.extend-pattern-arc-center');
     await expect(marker).toHaveCount(1);
     await expect(page.locator('.extend-pattern-guide-line')).toHaveAttribute('d', /L.*,.*L.*,.*L/);
 
+    const svgBox = await page.locator('#map-container svg').boundingBox();
+    const panStartX = svgBox.x + svgBox.width - 30;
+    const panStartY = svgBox.y + svgBox.height - 100;
+    await page.mouse.move(panStartX, panStartY);
+    await page.mouse.down();
+    await page.mouse.move(panStartX, panStartY + 30, { steps: 2 });
+    await page.mouse.up();
+
+    const fixedX = await fixedDecoration.getAttribute('cx');
+    const fixedY = await fixedDecoration.getAttribute('cy');
+    const preview = page.locator('.extend-pattern-previews .extend-pattern-preview').first();
+    const previewPositionBeforeDrag = {
+        x: await preview.getAttribute('cx'),
+        y: await preview.getAttribute('cy')
+    };
     const markerBox = await marker.boundingBox();
     expect(markerBox).not.toBeNull();
     await page.mouse.move(markerBox.x + markerBox.width / 2, markerBox.y + markerBox.height / 2);
@@ -212,7 +264,10 @@ test('fills decorations along an editable, draggable arc', async ({ page }) => {
     await expect(fixedDecoration).toHaveAttribute('cx', fixedX);
     await expect(fixedDecoration).toHaveAttribute('cy', fixedY);
     await page.mouse.up();
-    await expect.poll(async () => getSeparation()).toBeLessThan(zoomedBeforeDrag);
+    await expect.poll(async () => (
+        await preview.getAttribute('cx') !== previewPositionBeforeDrag.x ||
+        await preview.getAttribute('cy') !== previewPositionBeforeDrag.y
+    )).toBe(true);
 
     await page.locator('.extend-pattern-panel-content .create-panel-cancel').click();
 });

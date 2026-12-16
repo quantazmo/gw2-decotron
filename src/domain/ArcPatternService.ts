@@ -6,6 +6,21 @@ export interface ArcPoint {
 const TWO_PI = Math.PI * 2;
 const ANGLE_EPSILON = 1e-6;
 
+export function projectToPerpendicularBisector(point: ArcPoint, start: ArcPoint, end: ArcPoint): ArcPoint {
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const lengthSquared = dx * dx + dy * dy;
+    if (lengthSquared < ANGLE_EPSILON * ANGLE_EPSILON) return { ...point };
+
+    const midpointX = (start.x + end.x) / 2;
+    const midpointY = (start.y + end.y) / 2;
+    const normalOffset = ((point.x - midpointX) * -dy + (point.y - midpointY) * dx) / lengthSquared;
+    return {
+        x: midpointX - dy * normalOffset,
+        y: midpointY + dx * normalOffset
+    };
+}
+
 export function normalizeAngle(angle: number): number {
     return ((angle + Math.PI) % TWO_PI + TWO_PI) % TWO_PI - Math.PI;
 }

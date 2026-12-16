@@ -405,7 +405,7 @@ describe('RibbonToolbar', () => {
         expect(eventBus.publish).toHaveBeenCalledWith('zoom:fit-selected-requested');
     });
 
-    test('Move Selected enters move mode and disables navigation until it ends', () => {
+    test('Move Selected enters move mode while keeping zoom available until it ends', () => {
         const selectionStore = makeSelectionStore();
         const toolbar = new RibbonToolbar(appService, appStore, zoomStore, eventBus, null, null, selectionStore);
         const moveButton = toolbar.getElement().querySelector('[data-action="ribbon-move-selected"]');
@@ -416,7 +416,9 @@ describe('RibbonToolbar', () => {
         expect(moveButton.disabled).toBe(false);
         moveButton.click();
         expect(eventBus.publish).toHaveBeenCalledWith('move:selected-start-requested');
-        expect(zoomInButton.disabled).toBe(true);
+        expect(zoomInButton.disabled).toBe(false);
+        zoomInButton.click();
+        expect(eventBus.publish).toHaveBeenCalledWith('zoom:in-requested');
         expect(fitButton.disabled).toBe(true);
 
         eventBus.publish('move:selected-cancel-requested');
@@ -424,7 +426,7 @@ describe('RibbonToolbar', () => {
         expect(fitButton.disabled).toBe(false);
     });
 
-    test('Extend Pattern disables navigation until the copy batch completes or is cancelled', () => {
+    test('Extend Pattern keeps zoom available until the copy batch completes or is cancelled', () => {
         const selectionStore = makeSelectionStore(['a', 'b']);
         const decorations = new Map([
             ['a', { id: 'same-type' }],
@@ -441,14 +443,30 @@ describe('RibbonToolbar', () => {
 
         extendButton.click();
         expect(eventBus.publish).toHaveBeenCalledWith('extend:pattern-start-requested');
-        expect(zoomInButton.disabled).toBe(true);
+        expect(zoomInButton.disabled).toBe(false);
+        zoomInButton.click();
+        expect(eventBus.publish).toHaveBeenCalledWith('zoom:in-requested');
         eventBus.publish('extend:pattern-save-requested', { count: 1, swapDirection: false });
-        expect(zoomInButton.disabled).toBe(true);
+        expect(zoomInButton.disabled).toBe(false);
         eventBus.publish('extend:pattern-completed');
         expect(zoomInButton.disabled).toBe(false);
 
         extendButton.click();
         eventBus.publish('extend:pattern-cancel-requested');
+        expect(zoomInButton.disabled).toBe(false);
+    });
+
+    test('Fill Pattern keeps zoom available until it completes or is cancelled', () => {
+        const toolbar = new RibbonToolbar(appService, appStore, zoomStore, eventBus);
+        const zoomInButton = toolbar.getElement().querySelector('[data-action="ribbon-zoom-in"]');
+
+        eventBus.publish('fill:pattern-start-requested');
+        expect(zoomInButton.disabled).toBe(false);
+        eventBus.publish('fill:pattern-completed');
+        expect(zoomInButton.disabled).toBe(false);
+
+        eventBus.publish('fill:pattern-start-requested');
+        eventBus.publish('fill:pattern-cancel-requested');
         expect(zoomInButton.disabled).toBe(false);
     });
 

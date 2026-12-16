@@ -219,11 +219,9 @@ let globalZoomHandler: {
     fitPoints: (points: Array<{ x: number; y: number }>, viewport?: { width: number; height: number }, padding?: number) => void;
 } | null = null;
 let moveSelectedActive = false;
-let moveSelectedPreviousTransform: ZoomTransform | null = null;
 let extendPatternActive = false;
 let fillPatternActive = false;
 const patternInteractionActive = () => extendPatternActive || fillPatternActive;
-let extendPatternPreviousTransform: ZoomTransform | null = null;
 
 /**
  * Reset zoom and pan using the refactored zoom handler
@@ -836,7 +834,7 @@ function initializeMapElements() {
         <svg>
             <g></g>
         </svg>
-        <div class="move-selected-hint" role="status" hidden>Use the mouse to pan the map and move the selected decorations.</div>`;
+        <div class="move-selected-hint" role="status" hidden>Drag the center marker to position the preview. Pan or zoom the map to navigate.</div>`;
 
     // set the dimensions and margins of the graph
     const { width, height } = getChartContainerDimensions();
@@ -1171,7 +1169,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         appContext.eventBus.subscribe('move:selected-start-requested', () => {
             if (!globalZoomHandler || !appContext || moveSelectedActive || patternInteractionActive()) return;
-            moveSelectedPreviousTransform = globalZoomHandler.getTransform();
             appContext.eventBus.publish('zoom:fit-selected-requested');
             moveSelectedActive = true;
             globalZoomHandler.setInteractionsEnabled(true);
@@ -1192,15 +1189,12 @@ document.addEventListener('DOMContentLoaded', function () {
             moveSelectedActive = false;
             globalZoomHandler?.setInteractionsEnabled(true);
             await mapViewer?.commitMoveSelected();
-            moveSelectedPreviousTransform = null;
         });
         appContext.eventBus.subscribe('move:selected-cancel-requested', () => {
             if (!moveSelectedActive) return;
             moveSelectedActive = false;
             mapViewer?.cancelMoveSelected();
             globalZoomHandler?.setInteractionsEnabled(true);
-            if (moveSelectedPreviousTransform) globalZoomHandler?.setTransform(moveSelectedPreviousTransform);
-            moveSelectedPreviousTransform = null;
         });
         type ExtendPatternValues = {
             position: { x: number; y: number; z: number };
@@ -1306,15 +1300,29 @@ document.addEventListener('DOMContentLoaded', function () {
             });
             return { selected, targetLayer, copies, getPosition };
         };
-        const fitPatternToScreen = (worldPoints: Array<{ x: number; y: number }>) => {
+        const fitPatternToScreen = (
+            worldPoints: Array<{ x: number; y: number }>,
+            pendingWorldPoints: Array<{ x: number; y: number }> = worldPoints,
+            force = false
+        ) => {
             if (!globalZoomHandler || !xZoomBase || !yZoomBase) return;
+            const transform = globalZoomHandler.getTransform();
+            const viewport = getChartContainerDimensions();
+            const hasPendingPointsOutsideView = pendingWorldPoints.some(position => {
+                const x = xZoomBase!(position.x) * transform.k + transform.x;
+                const y = yZoomBase!(position.y) * transform.k + transform.y;
+                return Number.isFinite(x) && Number.isFinite(y) &&
+                    (x < 0 || x > viewport.width || y < 0 || y > viewport.height);
+            });
+            if (!force && !hasPendingPointsOutsideView) return;
+
             const points = worldPoints.map(position => ({
                 x: xZoomBase!(position.x),
                 y: yZoomBase!(position.y)
             })).filter(point => Number.isFinite(point.x) && Number.isFinite(point.y));
             globalZoomHandler.fitPoints(points, getChartContainerDimensions());
         };
-        const updateExtendPatternPreview = (options: ExtendPatternOptions, fitToScreen = true) => {
+        const updateExtendPatternPreview = (options: ExtendPatternOptions, fitToScreen = true, forceFitToScreen = false) => {
             if (!globalZoomHandler || !xZoomBase || !yZoomBase || !['linear', 'arc'].includes(options.method)) return;
             const pattern = buildExtendPatternCopies(options);
             if (!pattern) {
@@ -1365,6 +1373,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 ...positions,
                 ...(options.method === 'arc' ? [options.center] : [])
             ];
+            const pendingWorldPoints = pattern.copies.map(copy => copy.position);
+            if (options.method === 'linear' && pattern.selected.length === 2) {
+                pendingWorldPoints.push(pattern.getPosition(1));
+            }
             mapViewer?.setExtendPatternPreview(
                 previews,
                 guidePoints,
@@ -1372,11 +1384,18 @@ document.addEventListener('DOMContentLoaded', function () {
                     ? {
                         position: options.center,
                         eventName: 'extend:pattern-center-dragged',
-                        finishEventName: 'extend:pattern-center-drag-finished'
+                        finishEventName: 'extend:pattern-center-drag-finished',
+                        chord: {
+                            start: options.start.position,
+                            end: {
+                                x: options.start.position.x + options.step.position.x,
+                                y: options.start.position.y + options.step.position.y
+                            }
+                        }
                     }
                     : null
             );
-            if (fitToScreen) fitPatternToScreen(worldPoints);
+            if (fitToScreen) fitPatternToScreen(worldPoints, pendingWorldPoints, forceFitToScreen);
         };
 
         appContext.eventBus.subscribe('extend:pattern-start-requested', () => {
@@ -1413,18 +1432,16 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
             } : start;
             const center = getPatternCenter(start, end);
-            extendPatternPreviousTransform = globalZoomHandler.getTransform();
             extendPatternActive = true;
-            globalZoomHandler.setInteractionsEnabled(false);
+            globalZoomHandler.setInteractionsEnabled(true);
             const options: ExtendPatternOptions = { method: 'linear', count: 1, swapDirection: false, start, step, center };
             extendPatternOptions = options;
-            updateExtendPatternPreview(options);
+            updateExtendPatternPreview(options, true, true);
             appContext.eventBus.publish('extend:pattern-seed-values-changed', { start, step, center });
         });
         appContext.eventBus.subscribe<ExtendPatternOptions>('extend:pattern-options-changed', options => {
             if (!extendPatternActive || !Number.isInteger(options?.count) || options.count < 1) return;
             extendPatternOptions = options;
-            globalZoomHandler?.setZoomEnabled(options.method === 'arc');
             updateExtendPatternPreview(options);
         });
         appContext.eventBus.subscribe<{ x: number; y: number; z: number }>('extend:pattern-center-dragged', center => {
@@ -1478,7 +1495,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 extendPatternActive = false;
                 extendPatternOptions = null;
                 globalZoomHandler?.setInteractionsEnabled(true);
-                extendPatternPreviousTransform = null;
                 appContext.eventBus.publish('extend:pattern-completed');
             } catch (error) {
                 Logger.error(FILENAME, '[ExtendDecorationPattern] Failed to create pattern copies:', error);
@@ -1492,8 +1508,6 @@ document.addEventListener('DOMContentLoaded', function () {
             extendPatternOptions = null;
             mapViewer?.setExtendPatternPreview([]);
             globalZoomHandler?.setInteractionsEnabled(true);
-            if (extendPatternPreviousTransform) globalZoomHandler?.setTransform(extendPatternPreviousTransform);
-            extendPatternPreviousTransform = null;
         });
         appContext.eventBus.subscribe('fill:pattern-start-requested', () => {
             const selected = getSelectedPattern();
@@ -1507,9 +1521,9 @@ document.addEventListener('DOMContentLoaded', function () {
             const center = getPatternCenter(first, second);
             fillPatternActive = true;
             fillPatternOptions = { count: 1, method: 'linear', center };
-            globalZoomHandler.setInteractionsEnabled(false);
+            globalZoomHandler.setInteractionsEnabled(true);
             appContext.eventBus.publish('fill:pattern-seed-values-changed', { start: first, end: second, center });
-            updateFillPatternPreview(1, selected, first, second, fillPatternOptions);
+            updateFillPatternPreview(1, selected, first, second, fillPatternOptions, true, true);
         });
         const updateFillPatternPreview = (
             count: number,
@@ -1517,7 +1531,8 @@ document.addEventListener('DOMContentLoaded', function () {
             start: ExtendPatternValues,
             end: ExtendPatternValues,
             options: FillPatternOptions,
-            fitToScreen = true
+            fitToScreen = true,
+            forceFitToScreen = false
         ) => {
             const arc = options.method === 'arc';
             const direction = normalizeAngle(-(end.rotation.z - start.rotation.z));
@@ -1558,7 +1573,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 arc ? {
                     position: options.center,
                     eventName: 'fill:pattern-center-dragged',
-                    finishEventName: 'fill:pattern-center-drag-finished'
+                    finishEventName: 'fill:pattern-center-drag-finished',
+                    chord: { start: start.position, end: end.position }
                 } : null
             );
             if (fitToScreen) {
@@ -1567,7 +1583,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     ...copies.map(copy => copy.position),
                     ...guidePoints,
                     ...(arc ? [options.center] : [])
-                ]);
+                ], copies.map(copy => copy.position), forceFitToScreen);
             }
         };
         const getFillPattern = (count: number, options: FillPatternOptions) => {
@@ -1616,7 +1632,6 @@ document.addEventListener('DOMContentLoaded', function () {
         appContext.eventBus.subscribe<FillPatternOptions>('fill:pattern-options-changed', options => {
             if (!fillPatternActive || !Number.isInteger(options?.count) || options.count < 1) return;
             fillPatternOptions = options;
-            globalZoomHandler?.setZoomEnabled(options.method === 'arc');
             const pattern = getFillPattern(options.count, options);
             if (pattern) updateFillPatternPreview(options.count, pattern.selected, pattern.start, pattern.end, options);
         });
@@ -1666,11 +1681,11 @@ document.addEventListener('DOMContentLoaded', function () {
             globalZoomHandler?.setInteractionsEnabled(true);
         });
         appContext.eventBus.subscribe('zoom:in-requested', () => {
-            if (!globalZoomHandler || moveSelectedActive) return;
+            if (!globalZoomHandler) return;
             globalZoomHandler.zoomIn();
         });
         appContext.eventBus.subscribe('zoom:out-requested', () => {
-            if (!globalZoomHandler || moveSelectedActive) return;
+            if (!globalZoomHandler) return;
             globalZoomHandler.zoomOut();
         });
     }).catch((error) => {

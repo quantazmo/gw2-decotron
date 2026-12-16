@@ -105,6 +105,31 @@ describe('DockManager — additional coverage', () => {
         dm.unmount();
     });
 
+    test('shows the map hint only when extend or fill uses arc mode', () => {
+        const mapHint = document.createElement('div');
+        mapHint.className = 'move-selected-hint';
+        mapHint.hidden = true;
+        panelContentMap.map.appendChild(mapHint);
+        const dm = new DockManager(rootElement, layoutStore, panelContentMap, null, eventBus);
+        dm.mount();
+
+        eventBus.publish('extend:pattern-start-requested');
+        eventBus.publish('extend:pattern-options-changed', { method: 'arc' });
+        expect(mapHint.hidden).toBe(false);
+        expect(mapHint.textContent).toBe('Drag the center marker to move the arc center. Hold Alt to snap it perpendicular to the line between the decorations.');
+
+        eventBus.publish('extend:pattern-options-changed', { method: 'linear' });
+        expect(mapHint.hidden).toBe(true);
+
+        eventBus.publish('fill:pattern-start-requested');
+        eventBus.publish('fill:pattern-options-changed', { method: 'arc' });
+        expect(mapHint.hidden).toBe(false);
+        expect(mapHint.textContent).toBe('Drag the center marker to move the arc center. Hold Alt to snap it perpendicular to the line between the decorations.');
+        eventBus.publish('fill:pattern-cancel-requested');
+        expect(mapHint.hidden).toBe(true);
+        dm.unmount();
+    });
+
     // Lines 80-85: RibbonToolbar initialization
     // ─────────────────────────────────────────────────────────────────────────
 

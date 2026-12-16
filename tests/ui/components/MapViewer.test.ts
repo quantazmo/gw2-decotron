@@ -257,7 +257,12 @@ describe('MapViewer', () => {
         const border = viewer.decorationsGroup.querySelector('.decoration-point');
         expect(iconApi.getHomesteadDecorations).toHaveBeenCalledWith([21], 'en');
         expect(image.getAttribute('href')).toBe('https://example.com/decoration.png');
-        expect(image.getAttribute('width')).toBe('24');
+        expect(image.getAttribute('width')).toBe('30');
+        expect(image.getAttribute('height')).toBe('30');
+        const clipPathId = image.getAttribute('clip-path').slice(5, -1);
+        const clipPath = viewer.decorationsGroup.querySelector(`#${clipPathId}`);
+        expect(clipPath.getAttribute('clipPathUnits')).toBe('objectBoundingBox');
+        expect(clipPath.querySelector('circle').getAttribute('r')).toBe('0.5');
         expect(border.getAttribute('r')).toBe('15');
         expect(border.getAttribute('stroke')).toBe('#123456');
     });
@@ -385,9 +390,21 @@ describe('MapViewer', () => {
             const circle = viewer.decorationCircles.get('a');
             expect(viewer.beginMoveSelected()).toEqual({ x: 0, y: 0, z: 0 });
             expect(toolModeStore.setMode).toHaveBeenCalledWith('pan');
+            expect(viewer._moveSelectedPreviewGroup.querySelector('.move-selected-center-marker')).not.toBeNull();
+            const guideLine = viewer._moveSelectedPreviewGroup.querySelector('.move-selected-guide-line');
+            expect(guideLine).not.toBeNull();
+            expect(guideLine.getAttribute('x1')).toBe('10');
+            expect(guideLine.getAttribute('y1')).toBe('20');
+            expect(guideLine.getAttribute('x2')).toBe('10');
+            expect(guideLine.getAttribute('y2')).toBe('20');
             viewer.setMoveSelectedPosition({ x: 10, y: 20, z: 0 });
-            expect(circle.getAttribute('cx')).toBe('20');
-            expect(circle.getAttribute('cy')).toBe('40');
+            expect(guideLine.getAttribute('x2')).toBe('20');
+            expect(guideLine.getAttribute('y2')).toBe('40');
+            expect(circle.getAttribute('cx')).toBe('10');
+            expect(circle.getAttribute('cy')).toBe('20');
+            const preview = viewer._moveSelectedPreviewGroup.querySelector('[data-preview-source-id="a"]');
+            expect(preview.getAttribute('cx')).toBe('20');
+            expect(preview.getAttribute('cy')).toBe('40');
 
             await viewer.commitMoveSelected();
             expect(appService.execute).toHaveBeenCalledWith({
@@ -424,6 +441,9 @@ describe('MapViewer', () => {
             viewer.render(state);
 
             viewer.beginMoveSelected();
+            const centerMarker = viewer._moveSelectedPreviewGroup.querySelector('.move-selected-center-marker');
+            expect(centerMarker.getAttribute('cx')).toBe('20');
+            expect(centerMarker.getAttribute('cy')).toBe('30');
             viewer.setMoveSelectedPosition({ x: 5, y: 7, z: 0 });
             await viewer.commitMoveSelected();
 
@@ -439,7 +459,7 @@ describe('MapViewer', () => {
             });
         });
 
-        it('derives XY offsets from the change in viewport world center', () => {
+        it('keeps the selected offset independent from viewport changes', () => {
             const svg = makeSvg();
             const makeScale = initialDomain => {
                 let domain = initialDomain;
@@ -464,14 +484,18 @@ describe('MapViewer', () => {
             viewer.render({ map: makeMap(1), layers: [layer] });
             const circle = viewer.decorationCircles.get('a');
             viewer.beginMoveSelected();
+            viewer.setMoveSelectedPosition({ x: 10, y: 20, z: 0 });
 
             xScale.setDomain([10, 110]);
             yScale.setDomain([20, 120]);
             viewer.updateTransform({});
 
             expect(viewer._moveCurrentPosition).toEqual({ x: 10, y: 20, z: 0 });
-            expect(circle.getAttribute('cx')).toBe('10');
-            expect(circle.getAttribute('cy')).toBe('20');
+            expect(circle.getAttribute('cx')).toBe('0');
+            expect(circle.getAttribute('cy')).toBe('0');
+            const preview = viewer._moveSelectedPreviewGroup.querySelector('[data-preview-source-id="a"]');
+            expect(preview.getAttribute('cx')).toBe('10');
+            expect(preview.getAttribute('cy')).toBe('20');
         });
 
         it('keeps originals in place and commits preview copies at the requested XYZ position', async () => {
@@ -505,7 +529,7 @@ describe('MapViewer', () => {
             viewer.setMoveSelectedCopyEnabled(true);
             viewer.setMoveSelectedCopyTargetLayer('target-layer');
             viewer.setMoveSelectedPosition({ x: 20, y: 20, z: 5 });
-            const preview = viewer._moveCopyPreviewGroup.querySelector('[data-decoration-id="a"]');
+            const preview = viewer._moveSelectedPreviewGroup.querySelector('[data-preview-source-id="a"]');
             expect(original.getAttribute('cx')).toBe('10');
             expect(original.getAttribute('cy')).toBe('20');
             expect(preview.getAttribute('cx')).toBe('30');
@@ -581,6 +605,35 @@ describe('MapViewer', () => {
     });
 
     describe('extend pattern previews', () => {
+        it('snaps an Alt-dragged arc center onto the perpendicular bisector of its seed decorations', () => {
+            const svg = makeSvg();
+            const viewer = new MapViewer(svg, makeZoomStore(), makeAppStore(), makeSelectionStore());
+            const eventBus = { publish: vi.fn() };
+            viewer.setEventBus(eventBus);
+            Object.defineProperty(viewer, '_getMapPositionFromClient', {
+                value: (x, y) => ({ x, y })
+            });
+            viewer.setExtendPatternPreview([], [{ x: 0, y: 0 }, { x: 10, y: 0 }], {
+                position: { x: 5, y: 1, z: 2 },
+                eventName: 'extend:pattern-center-dragged',
+                finishEventName: 'extend:pattern-center-drag-finished',
+                chord: { start: { x: 0, y: 0 }, end: { x: 10, y: 0 } }
+            });
+
+            svg.querySelector('.extend-pattern-arc-center').dispatchEvent(
+                new MouseEvent('pointerdown', { button: 0, bubbles: true })
+            );
+            document.dispatchEvent(new MouseEvent('pointermove', {
+                clientX: 8,
+                clientY: 7,
+                altKey: true,
+                bubbles: true
+            }));
+
+            expect(eventBus.publish).toHaveBeenCalledWith('extend:pattern-center-dragged', { x: 5, y: 7, z: 2 });
+            document.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+        });
+
         it('renders pending copies distinctly and clears them without adding decoration hit targets', () => {
             const svg = makeSvg();
             const viewer = new MapViewer(svg, makeZoomStore(), makeAppStore(), makeSelectionStore());

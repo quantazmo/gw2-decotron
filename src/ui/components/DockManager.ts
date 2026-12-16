@@ -126,7 +126,7 @@ export class DockManager {
             const unsubs = [
                 this._eventBus.subscribe('move:selected-start-requested', () => {
                     this._moveModeActive = true;
-                    this._setMoveSelectedHintVisible(true);
+                    this._setMapHint('Drag the center marker to position the preview. Pan or zoom the map to navigate.');
                     const state = this._appStore?.getState();
                     const targetLayerId = state?.activeLayerId ?? state?.layers?.[0]?.id ?? '__new__';
                     this._createPanel.startMove(targetLayerId);
@@ -135,12 +135,12 @@ export class DockManager {
                 }),
                 this._eventBus.subscribe('move:selected-save-requested', () => {
                     this._moveModeActive = false;
-                    this._setMoveSelectedHintVisible(false);
+                    this._setMapHint(null);
                     this._render();
                 }),
                 this._eventBus.subscribe('move:selected-cancel-requested', () => {
                     this._moveModeActive = false;
-                    this._setMoveSelectedHintVisible(false);
+                    this._setMapHint(null);
                     this._render();
                 }),
                 this._eventBus.subscribe<{ x: number; y: number; z: number }>('move:selected-position-changed', position => {
@@ -149,7 +149,11 @@ export class DockManager {
                 this._eventBus.subscribe('extend:pattern-start-requested', () => {
                     this._extendPatternActive = true;
                     this._moveModeActive = false;
+                    this._setMapHint(null);
                     this._render();
+                }),
+                this._eventBus.subscribe<{ method?: string }>('extend:pattern-options-changed', options => {
+                    this._setMapHint(options?.method === 'arc' ? 'Drag the center marker to move the arc center. Hold Alt to snap it perpendicular to the line between the decorations.' : null);
                 }),
                 this._eventBus.subscribe<{ start: ExtendPatternValues; step: ExtendPatternValues; center: ArcPatternCenter }>('extend:pattern-seed-values-changed', values => {
                     this._createPanel.setExtendValues(values);
@@ -159,17 +163,23 @@ export class DockManager {
                 }),
                 this._eventBus.subscribe('extend:pattern-completed', () => {
                     this._extendPatternActive = false;
+                    this._setMapHint(null);
                     this._render();
                 }),
                 this._eventBus.subscribe('extend:pattern-cancel-requested', () => {
                     this._extendPatternActive = false;
+                    this._setMapHint(null);
                     this._render();
                 }),
                 this._eventBus.subscribe('fill:pattern-start-requested', () => {
                     this._fillPatternActive = true;
                     this._moveModeActive = false;
                     this._extendPatternActive = false;
+                    this._setMapHint(null);
                     this._render();
+                }),
+                this._eventBus.subscribe<{ method?: string }>('fill:pattern-options-changed', options => {
+                    this._setMapHint(options?.method === 'arc' ? 'Drag the center marker to move the arc center. Hold Alt to snap it perpendicular to the line between the decorations.' : null);
                 }),
                 this._eventBus.subscribe<{ start: ExtendPatternValues; end: ExtendPatternValues; center: ArcPatternCenter }>('fill:pattern-seed-values-changed', values => {
                     this._createPanel.setFillValues(values);
@@ -179,10 +189,12 @@ export class DockManager {
                 }),
                 this._eventBus.subscribe('fill:pattern-completed', () => {
                     this._fillPatternActive = false;
+                    this._setMapHint(null);
                     this._render();
                 }),
                 this._eventBus.subscribe('fill:pattern-cancel-requested', () => {
                     this._fillPatternActive = false;
+                    this._setMapHint(null);
                     this._render();
                 })
             ];
@@ -242,9 +254,11 @@ export class DockManager {
         }
     }
 
-    private _setMoveSelectedHintVisible(visible: boolean): void {
+    private _setMapHint(message: string | null): void {
         const hint = this.panelContentMap.map?.querySelector<HTMLElement>('.move-selected-hint');
-        if (hint) hint.hidden = !visible;
+        if (!hint) return;
+        hint.textContent = message ?? '';
+        hint.hidden = message === null;
     }
 
     /**

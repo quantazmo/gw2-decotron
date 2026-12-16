@@ -128,6 +128,15 @@ describe('DecorationListPanel', () => {
             expect(items.length).toBe(3);
         });
 
+        test('should show the decoration search bar by default', () => {
+            appStore = createMockAppStore();
+            new DecorationListPanel(container, appStore, selectionStore, eventBus);
+
+            const searchBar = container.querySelector('.decoration-search-bar');
+            expect(searchBar).not.toBeNull();
+            expect(getComputedStyle(searchBar!).display).toBe('block');
+        });
+
         test('should show empty state when no layers have decorations', () => {
             const layers = [createLayer('l1', 'Layer 1', [])];
             appStore = createMockAppStore(layers);

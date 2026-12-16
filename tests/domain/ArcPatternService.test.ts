@@ -1,7 +1,24 @@
 import { describe, expect, test } from 'vitest';
-import { getArcPoint, getArcSweep, getExtendedArcPoint, inferArcCenter, sampleArcPoints } from '../../src/domain/ArcPatternService.js';
+import { getArcPoint, getArcSweep, getExtendedArcPoint, inferArcCenter, projectToPerpendicularBisector, sampleArcPoints } from '../../src/domain/ArcPatternService.js';
 
 describe('ArcPatternService', () => {
+    test('projects a point onto the perpendicular bisector of two decorations', () => {
+        const snapped = projectToPerpendicularBisector(
+            { x: 8, y: 7 },
+            { x: 0, y: 0 },
+            { x: 10, y: 0 }
+        );
+
+        expect(snapped.x).toBeCloseTo(5);
+        expect(snapped.y).toBeCloseTo(7);
+    });
+
+    test('leaves the point unchanged when the two decorations overlap', () => {
+        const point = { x: 8, y: 7 };
+
+        expect(projectToPerpendicularBisector(point, { x: 2, y: 3 }, { x: 2, y: 3 })).toEqual(point);
+    });
+
     test('infers a center from the chord and rotation difference', () => {
         const center = inferArcCenter({ x: 1, y: 0 }, { x: 0, y: 1 }, Math.PI / 2);
 

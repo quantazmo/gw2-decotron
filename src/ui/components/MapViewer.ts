@@ -13,6 +13,7 @@ import type { GW2Map } from '../../domain/GW2Map.js';
 import type { Layer } from '../../domain/Layer.js';
 import type { Decoration } from '../../domain/Decoration.js';
 import { MapType } from '../../domain/MapType.js';
+import { projectToPerpendicularBisector } from '../../domain/ArcPatternService.js';
 import { DecorationDisplayMode } from '../../domain/storage/UserSettings.js';
 import { Logger } from '../../application/Logger.js';
 
@@ -48,7 +49,12 @@ type MovePosition = { x: number; y: number; z: number };
 type MoveRecord = { layerId: string; decoration: Decoration; position: MovePosition; rotation: number };
 type MoveEventBusLike = { publish(eventType: string, data: unknown): void };
 type ArcPatternCenter = { x: number; y: number; z: number };
-type ExtendPatternArcCenter = { position: ArcPatternCenter; eventName: string; finishEventName: string };
+type ExtendPatternArcCenter = {
+    position: ArcPatternCenter;
+    eventName: string;
+    finishEventName: string;
+    chord: { start: PatternGuidePoint; end: PatternGuidePoint };
+};
 
 interface AppStoreLike {
     subscribe?: (listener: (state: MapViewerState) => void) => unknown;
@@ -114,6 +120,8 @@ interface MapViewerLayer {
 
 const NEW_LAYER_TARGET_ID = '__new__';
 const DECORATION_ICON_SIZE = 24;
+const DECORATION_ICON_FRAME_PADDING = 3;
+const DECORATION_ICON_DISPLAY_SIZE = DECORATION_ICON_SIZE + DECORATION_ICON_FRAME_PADDING * 2;
 
 function getRasterTileOverdraw(): number {
     const pixelRatio = typeof window.devicePixelRatio === 'number' && window.devicePixelRatio > 0
@@ -121,7 +129,6 @@ function getRasterTileOverdraw(): number {
         : 1;
     return 1 / pixelRatio;
 }
-const DECORATION_ICON_FRAME_PADDING = 3;
 
 class MapViewer {
     private svgElement: SVGSVGElement;
@@ -140,6 +147,7 @@ class MapViewer {
     private _decorationIconApi: DecorationIconApi | null;
     private _decorationIcons = new Map<number, string>();
     private _requestedDecorationIds = new Set<number>();
+    private _decorationClipPathId = 0;
     private _iconCatalog: MapType | null = null;
     private _lastRenderedMapId: number | null;
     private decorationCircles: Map<string, SVGCircleElement>;
@@ -156,16 +164,13 @@ class MapViewer {
     private _indicatorCtrl = false;
     private _indicatorShift = false;
     private _moveSelectedIds: Set<string> | null = null;
-    private _movePreviewOffset = { x: 0, y: 0 };
-    private _movePanStartCenter: { x: number; y: number } | null = null;
-    private _moveCameraOffset = { x: 0, y: 0 };
-    private _moveManualOffset = { x: 0, y: 0, z: 0 };
     private _moveOriginals = new Map<string, MoveRecord>();
     private _moveStartPosition: MovePosition | null = null;
     private _moveCurrentPosition: MovePosition | null = null;
     private _moveAsCopy = false;
-    private _moveCopyPreviewGroup!: SVGGElement;
-    private _moveCopyCircles = new Map<string, SVGCircleElement>();
+    private _moveSelectedPreviewGroup!: SVGGElement;
+    private _moveSelectedPreviewCircles = new Map<string, SVGCircleElement>();
+    private _moveSelectedCenterMarker: SVGCircleElement | null = null;
     private _moveCopyTargetLayerId: string | null = null;
     private _extendPatternPreviewGroup!: SVGGElement;
     private _extendPatternPreviews: ExtendPatternPreviewDecoration[] = [];
@@ -235,7 +240,7 @@ class MapViewer {
         this.boundaryGroup = renderHelpers.createGroup({ className: 'boundary' });
         this.layersGroup = renderHelpers.createGroup({ className: 'layers' });
         this.decorationsGroup = renderHelpers.createGroup({ className: 'decorations' });
-        this._moveCopyPreviewGroup = renderHelpers.createGroup({ className: 'move-copy-previews' });
+        this._moveSelectedPreviewGroup = renderHelpers.createGroup({ className: 'move-selected-previews' });
         this._extendPatternPreviewGroup = renderHelpers.createGroup({ className: 'extend-pattern-previews' });
 
         // Raster tiles live in an HTML/CSS tile pane so Leaflet-style shared transforms
@@ -263,7 +268,7 @@ class MapViewer {
         containerGroup.appendChild(this.boundaryGroup);
         containerGroup.appendChild(this.layersGroup);
         containerGroup.appendChild(this.decorationsGroup);
-        containerGroup.appendChild(this._moveCopyPreviewGroup);
+        containerGroup.appendChild(this._moveSelectedPreviewGroup);
         containerGroup.appendChild(this._extendPatternPreviewGroup);
 
         // Bind click handlers for decoration selection
@@ -303,13 +308,13 @@ class MapViewer {
      * @param {Object} transform - Transform with sx, sy, tx, ty
      */
     updateTransform(_transform: unknown): void {
-        this._refreshMoveOffsetFromPanCenter();
         // Update positions of existing elements instead of recreating them
         // The xZoom/yZoom functions are updated globally before this is called
         if (this.currentMap) {
             this.updateTilePositions(this.currentMap);
             this.updateBoundaryPosition(this.currentMap);
             this.updateDecorationPositions(this.currentLayers);
+            this._renderMoveSelectedPreview();
             this._renderExtendPatternPreview();
         }
     }
@@ -345,7 +350,7 @@ class MapViewer {
 
         this.renderLayers(state.layers);
         this.updateDecorationPositions(this.currentLayers);
-        this._renderMoveCopyPreview();
+        this._renderMoveSelectedPreview();
         this._renderExtendPatternPreview();
     }
 
@@ -523,7 +528,7 @@ class MapViewer {
                             ? this._decorationIcons.get(Number(decoration.id))
                             : undefined;
                         if (iconUrl) {
-                            const image = this._createDecorationImage(decoration, iconUrl);
+                            const image = this._createDecorationImage(decoration, iconUrl, layerGroup);
                             layerGroup.appendChild(image);
                             this.decorationImages.set(decoration.uid, image);
                         }
@@ -566,7 +571,7 @@ class MapViewer {
             : undefined;
         const isIcon = Boolean(iconUrl);
         const radius = isIcon
-            ? DECORATION_ICON_SIZE / 2 + DECORATION_ICON_FRAME_PADDING
+            ? DECORATION_ICON_DISPLAY_SIZE / 2
             : this._decorationDisplayMode === 'large' ? 10 : 5;
         const fill = isIcon ? 'transparent' : layerColor || decoration.color || '#00d4ff';
         const stroke = isIcon ? layerColor || decoration.color || '#00d4ff' : '#000000';
@@ -599,15 +604,28 @@ class MapViewer {
         return circle;
     }
 
-    _createDecorationImage(decoration: MapViewerDecoration, iconUrl: string): SVGImageElement {
+    _createDecorationImage(decoration: MapViewerDecoration, iconUrl: string, parent: SVGGElement): SVGImageElement {
         const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
         const x = window.xZoom!(decoration.position.x);
         const y = window.yZoom!(decoration.position.y);
+        const clipPathId = `decoration-icon-clip-${++this._decorationClipPathId}`;
+        const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+        const clipPath = document.createElementNS('http://www.w3.org/2000/svg', 'clipPath');
+        const clipCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        clipPath.setAttribute('id', clipPathId);
+        clipPath.setAttribute('clipPathUnits', 'objectBoundingBox');
+        clipCircle.setAttribute('cx', '0.5');
+        clipCircle.setAttribute('cy', '0.5');
+        clipCircle.setAttribute('r', '0.5');
+        clipPath.appendChild(clipCircle);
+        defs.appendChild(clipPath);
+        parent.appendChild(defs);
         image.setAttribute('href', iconUrl);
-        image.setAttribute('x', String(x - DECORATION_ICON_SIZE / 2));
-        image.setAttribute('y', String(y - DECORATION_ICON_SIZE / 2));
-        image.setAttribute('width', String(DECORATION_ICON_SIZE));
-        image.setAttribute('height', String(DECORATION_ICON_SIZE));
+        image.setAttribute('x', String(x - DECORATION_ICON_DISPLAY_SIZE / 2));
+        image.setAttribute('y', String(y - DECORATION_ICON_DISPLAY_SIZE / 2));
+        image.setAttribute('width', String(DECORATION_ICON_DISPLAY_SIZE));
+        image.setAttribute('height', String(DECORATION_ICON_DISPLAY_SIZE));
+        image.setAttribute('clip-path', `url(#${clipPathId})`);
         image.setAttribute('preserveAspectRatio', 'xMidYMid meet');
         image.setAttribute('pointer-events', 'none');
         image.setAttribute('class', `decoration-icon decoration-${decoration.uid}`);
@@ -714,15 +732,14 @@ class MapViewer {
                     // Use cached circle reference instead of querySelector
                     const circle = this.decorationCircles.get(decoration.uid);
                     if (circle) {
-                        const isMoving = !this._moveAsCopy && (this._moveSelectedIds?.has(decoration.uid) ?? false);
-                        const screenX = xZoom(decoration.position.x) + (isMoving ? this._movePreviewOffset.x : 0);
-                        const screenY = yZoom(decoration.position.y) + (isMoving ? this._movePreviewOffset.y : 0);
+                        const screenX = xZoom(decoration.position.x);
+                        const screenY = yZoom(decoration.position.y);
                         circle.setAttribute('cx', String(screenX));
                         circle.setAttribute('cy', String(screenY));
                         const image = this.decorationImages.get(decoration.uid);
                         if (image) {
-                            image.setAttribute('x', String(screenX - DECORATION_ICON_SIZE / 2));
-                            image.setAttribute('y', String(screenY - DECORATION_ICON_SIZE / 2));
+                            image.setAttribute('x', String(screenX - DECORATION_ICON_DISPLAY_SIZE / 2));
+                            image.setAttribute('y', String(screenY - DECORATION_ICON_DISPLAY_SIZE / 2));
                         }
                     }
                 }
@@ -740,9 +757,10 @@ class MapViewer {
         domHelpers.empty(this.boundaryGroup);
         domHelpers.empty(this.layersGroup);
         domHelpers.empty(this.decorationsGroup);
-        domHelpers.empty(this._moveCopyPreviewGroup);
+        domHelpers.empty(this._moveSelectedPreviewGroup);
         domHelpers.empty(this._extendPatternPreviewGroup);
-        this._moveCopyCircles.clear();
+        this._moveSelectedPreviewCircles.clear();
+        this._moveSelectedCenterMarker = null;
         this._extendPatternPreviews = [];
         this.decorationImages.clear();
 
@@ -1202,14 +1220,11 @@ class MapViewer {
             y: records.reduce((sum, item) => sum + item.position.y, 0) / records.length,
             z: records.reduce((sum, item) => sum + item.position.z, 0) / records.length
         };
-        this._movePanStartCenter = this._getMapPanCenter();
-        this._moveCameraOffset = { x: 0, y: 0 };
-        this._moveManualOffset = { x: 0, y: 0, z: 0 };
         this._moveCurrentPosition = { x: 0, y: 0, z: 0 };
         this._moveAsCopy = false;
-        this._movePreviewOffset = { x: 0, y: 0 };
         this.svgElement.classList.add('moving-selected-decorations');
         this._eventBus?.publish('move:selected-position-changed', { ...this._moveCurrentPosition });
+        this._renderMoveSelectedPreview();
         return { ...this._moveCurrentPosition };
     }
 
@@ -1288,91 +1303,27 @@ class MapViewer {
         this._moveOriginals.clear();
         this._moveStartPosition = null;
         this._moveCurrentPosition = null;
-        this._movePanStartCenter = null;
-        this._moveCameraOffset = { x: 0, y: 0 };
-        this._moveManualOffset = { x: 0, y: 0, z: 0 };
         this._moveAsCopy = false;
         this._moveCopyTargetLayerId = null;
-        this._movePreviewOffset = { x: 0, y: 0 };
         this.svgElement.classList.remove('moving-selected-decorations');
-        domHelpers.empty(this._moveCopyPreviewGroup);
-        this._moveCopyCircles.clear();
+        domHelpers.empty(this._moveSelectedPreviewGroup);
+        this._moveSelectedPreviewCircles.clear();
+        this._moveSelectedCenterMarker = null;
         this.updateDecorationPositions(this.currentLayers);
     }
 
     setMoveSelectedPosition(position: MovePosition): void {
         if (!this._moveStartPosition || ![position.x, position.y, position.z].every(Number.isFinite)) return;
-        this._moveManualOffset = {
-            x: position.x - this._moveCameraOffset.x,
-            y: position.y - this._moveCameraOffset.y,
-            z: position.z
-        };
         this._moveCurrentPosition = { ...position };
-        const xZoom = window.xZoom as LinearScaleLike | undefined;
-        const yZoom = window.yZoom as LinearScaleLike | undefined;
-        if (xZoom && yZoom) {
-            this._movePreviewOffset = {
-                x: xZoom(this._moveStartPosition.x + position.x) - xZoom(this._moveStartPosition.x),
-                y: yZoom(this._moveStartPosition.y + position.y) - yZoom(this._moveStartPosition.y)
-            };
-        }
         this._eventBus?.publish('move:selected-position-changed', { ...position });
         this.updateDecorationPositions(this.currentLayers);
-        this._renderMoveCopyPreview();
-    }
-
-    _getMapPanCenter(): { x: number; y: number } | null {
-        const xZoom = window.xZoom as LinearScaleLike | undefined;
-        const yZoom = window.yZoom as LinearScaleLike | undefined;
-        if (!xZoom || !yZoom) return null;
-
-        const getCenter = (scale: LinearScaleLike): number | null => {
-            const domain = scale.domain();
-            const range = scale.range();
-            const rangeSpan = range[1] - range[0];
-            if (domain.length < 2 || rangeSpan === 0) return null;
-            const centerRatio = ((range[0] + range[1]) / 2 - range[0]) / rangeSpan;
-            return domain[0] + centerRatio * (domain[1] - domain[0]);
-        };
-
-        const x = getCenter(xZoom);
-        const y = getCenter(yZoom);
-        return x !== null && y !== null && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
-    }
-
-    _refreshMoveOffsetFromPanCenter(): void {
-        if (!this._moveSelectedIds || !this._movePanStartCenter) return;
-        const center = this._getMapPanCenter();
-        if (!center) return;
-
-        this._moveCameraOffset = {
-            x: center.x - this._movePanStartCenter.x,
-            y: center.y - this._movePanStartCenter.y
-        };
-        const nextPosition = {
-            x: this._moveManualOffset.x + this._moveCameraOffset.x,
-            y: this._moveManualOffset.y + this._moveCameraOffset.y,
-            z: this._moveManualOffset.z
-        };
-        this._moveCurrentPosition = nextPosition;
-
-        const xZoom = window.xZoom;
-        const yZoom = window.yZoom;
-        if (xZoom && yZoom && this._moveStartPosition) {
-            this._movePreviewOffset = {
-                x: xZoom(this._moveStartPosition.x + nextPosition.x) - xZoom(this._moveStartPosition.x),
-                y: yZoom(this._moveStartPosition.y + nextPosition.y) - yZoom(this._moveStartPosition.y)
-            };
-        }
-        this._eventBus?.publish('move:selected-position-changed', { ...nextPosition });
-        this.updateDecorationPositions(this.currentLayers);
-        this._renderMoveCopyPreview();
+        this._renderMoveSelectedPreview();
     }
 
     setMoveSelectedCopyEnabled(enabled: boolean): void {
         this._moveAsCopy = enabled;
         this.updateDecorationPositions(this.currentLayers);
-        this._renderMoveCopyPreview();
+        this._renderMoveSelectedPreview();
     }
 
     setMoveSelectedCopyTargetLayer(layerId: string): void {
@@ -1445,10 +1396,13 @@ class MapViewer {
                 const move = (moveEvent: PointerEvent) => {
                     const mapPosition = this._getMapPositionFromClient(moveEvent.clientX, moveEvent.clientY);
                     if (!mapPosition) return;
+                    const snappedPosition = moveEvent.altKey
+                        ? projectToPerpendicularBisector(mapPosition, arcCenter.chord.start, arcCenter.chord.end)
+                        : mapPosition;
                     this._eventBus?.publish(arcCenter.eventName, {
                         ...arcCenter.position,
-                        x: mapPosition.x,
-                        y: mapPosition.y
+                        x: snappedPosition.x,
+                        y: snappedPosition.y
                     });
                 };
                 const finish = () => {
@@ -1501,12 +1455,13 @@ class MapViewer {
         return x === null || y === null ? null : { x, y };
     }
 
-    _renderMoveCopyPreview(): void {
+    _renderMoveSelectedPreview(): void {
         const xZoom = window.xZoom;
         const yZoom = window.yZoom;
-        if (!this._moveAsCopy || !this._moveSelectedIds || !xZoom || !yZoom) {
-            domHelpers.empty(this._moveCopyPreviewGroup);
-            this._moveCopyCircles.clear();
+        if (!this._moveSelectedIds || !this._moveStartPosition || !this._moveCurrentPosition || !xZoom || !yZoom) {
+            domHelpers.empty(this._moveSelectedPreviewGroup);
+            this._moveSelectedPreviewCircles.clear();
+            this._moveSelectedCenterMarker = null;
             return;
         }
 
@@ -1514,27 +1469,81 @@ class MapViewer {
         for (const layer of this.currentLayers) {
             if (!layer.isVisible) continue;
             for (const decoration of this._getLayerDecorations(layer)) {
-                if (!this._moveSelectedIds.has(decoration.uid)) continue;
+                if (!this._moveSelectedIds.has(decoration.uid) || !decoration.position) continue;
                 visibleIds.add(decoration.uid);
-                let circle = this._moveCopyCircles.get(decoration.uid);
+                let circle = this._moveSelectedPreviewCircles.get(decoration.uid);
                 if (!circle) {
                     circle = this.createDecorationElement(decoration, layer.color) ?? undefined;
                     if (!circle) continue;
-                    circle.classList.add('move-copy-preview');
-                    this._moveCopyCircles.set(decoration.uid, circle);
-                    this._moveCopyPreviewGroup.appendChild(circle);
+                    circle.classList.add('move-selected-preview');
+                    circle.removeAttribute('data-decoration-id');
+                    circle.setAttribute('data-preview-source-id', decoration.uid);
+                    circle.setAttribute('aria-hidden', 'true');
+                    circle.setAttribute('pointer-events', 'none');
+                    this._moveSelectedPreviewCircles.set(decoration.uid, circle);
+                    this._moveSelectedPreviewGroup.appendChild(circle);
                 }
-                circle.setAttribute('cx', String(xZoom(decoration.position.x) + this._movePreviewOffset.x));
-                circle.setAttribute('cy', String(yZoom(decoration.position.y) + this._movePreviewOffset.y));
+                circle.classList.toggle('move-copy-preview', this._moveAsCopy);
+                circle.setAttribute('cx', String(xZoom(decoration.position.x + this._moveCurrentPosition.x)));
+                circle.setAttribute('cy', String(yZoom(decoration.position.y + this._moveCurrentPosition.y)));
             }
         }
 
-        for (const [id, circle] of this._moveCopyCircles) {
+        for (const [id, circle] of this._moveSelectedPreviewCircles) {
             if (!visibleIds.has(id)) {
                 circle.remove();
-                this._moveCopyCircles.delete(id);
+                this._moveSelectedPreviewCircles.delete(id);
             }
         }
+
+        let guideLine = this._moveSelectedPreviewGroup.querySelector<SVGLineElement>('.move-selected-guide-line');
+        if (!guideLine) {
+            guideLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            guideLine.setAttribute('class', 'move-selected-guide-line');
+            guideLine.setAttribute('pointer-events', 'none');
+            this._moveSelectedPreviewGroup.insertBefore(guideLine, this._moveSelectedPreviewGroup.firstChild);
+        }
+        guideLine.setAttribute('x1', String(xZoom(this._moveStartPosition.x)));
+        guideLine.setAttribute('y1', String(yZoom(this._moveStartPosition.y)));
+        guideLine.setAttribute('x2', String(xZoom(this._moveStartPosition.x + this._moveCurrentPosition.x)));
+        guideLine.setAttribute('y2', String(yZoom(this._moveStartPosition.y + this._moveCurrentPosition.y)));
+
+        if (!this._moveSelectedCenterMarker) {
+            const marker = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            this._moveSelectedCenterMarker = marker;
+            marker.setAttribute('class', 'move-selected-center-marker');
+            marker.setAttribute('r', '8');
+            marker.setAttribute('data-move-center', '');
+            marker.setAttribute('aria-label', 'Drag to move selected decorations');
+            marker.setAttribute('role', 'slider');
+            marker.setAttribute('pointer-events', 'all');
+            marker.addEventListener('pointerdown', event => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const move = (moveEvent: PointerEvent) => {
+                    const mapPosition = this._getMapPositionFromClient(moveEvent.clientX, moveEvent.clientY);
+                    if (!mapPosition || !this._moveStartPosition || !this._moveCurrentPosition) return;
+                    this.setMoveSelectedPosition({
+                        x: mapPosition.x - this._moveStartPosition.x,
+                        y: mapPosition.y - this._moveStartPosition.y,
+                        z: this._moveCurrentPosition.z
+                    });
+                };
+                const finish = () => {
+                    document.removeEventListener('pointermove', move);
+                    document.removeEventListener('pointerup', finish);
+                    document.removeEventListener('pointercancel', finish);
+                };
+                document.addEventListener('pointermove', move);
+                document.addEventListener('pointerup', finish);
+                document.addEventListener('pointercancel', finish);
+            });
+            marker.addEventListener('click', event => event.stopPropagation());
+        }
+        this._moveSelectedCenterMarker.setAttribute('cx', String(xZoom(this._moveStartPosition.x + this._moveCurrentPosition.x)));
+        this._moveSelectedCenterMarker.setAttribute('cy', String(yZoom(this._moveStartPosition.y + this._moveCurrentPosition.y)));
+        this._moveSelectedPreviewGroup.appendChild(this._moveSelectedCenterMarker);
     }
 
     /**

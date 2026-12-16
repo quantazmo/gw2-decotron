@@ -29,8 +29,8 @@ export class GW2Map {
     }
 
     validate(id: number, name: string, continentId: number): void {
-        if (!Number.isInteger(id) || id < 0) {
-            throw new Error('GW2Map: id must be a non-negative integer');
+        if (!Number.isInteger(id) || id <= 0) {
+            throw new Error('GW2Map: id must be a positive integer');
         }
         if (typeof name !== 'string') {
             throw new Error('GW2Map: name must be a string');

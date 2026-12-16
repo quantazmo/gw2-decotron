@@ -60,10 +60,6 @@ export class Gw2MapRepository {
         try {
             const numericMapId = Number(mapId);
 
-            if (numericMapId === 0) {
-                return this._buildMockMap();
-            }
-
             // Check in-memory cache first
             if (this.inMemoryCache.has(numericMapId)) {
                 return this.inMemoryCache.get(numericMapId) ?? null;
@@ -254,35 +250,6 @@ export class Gw2MapRepository {
     }
 
     // Private helper methods
-
-    /**
-     * Build the built-in 0 mock map. It has no API or cache dependencies.
-     * @private
-     */
-    _buildMockMap(): GW2Map {
-        const map = new GW2Map(0, 'Mock Map', 1, 1);
-        map.setRect({ x: 0, y: 0 }, { x: 100, y: 100 });
-        map.setBoundary(new MapBoundary([
-            new Coordinate(0, 0),
-            new Coordinate(100, 0),
-            new Coordinate(100, 100),
-            new Coordinate(0, 100)
-        ]));
-
-        const tileUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50" viewBox="0 0 50 50"><rect x="-1" y="-1" width="52" height="52" fill="#000000"/></svg>'
-        );
-
-        map.setTiles([
-            { mapCoords: { x: 0, y: 50 }, tileSize: 50, tileSizeX: 50, tileSizeY: 50, url: tileUrl },
-            { mapCoords: { x: 50, y: 50 }, tileSize: 50, tileSizeX: 50, tileSizeY: 50, url: tileUrl },
-            { mapCoords: { x: 0, y: 0 }, tileSize: 50, tileSizeX: 50, tileSizeY: 50, url: tileUrl },
-            { mapCoords: { x: 50, y: 0 }, tileSize: 50, tileSizeX: 50, tileSizeY: 50, url: tileUrl }
-        ]);
-
-        this.inMemoryCache.set(0, map);
-        return map;
-    }
 
     /**
      * Build a GW2Map from API response data, including tiles and boundary from the floor API.
